@@ -1,0 +1,99 @@
+# Architecture Decision Records — Project Chieko (知恵庫)
+
+This directory is the architectural memory of Project Chieko: an AI-powered Research Operating
+System for deep research, knowledge accumulation, technical article generation, persistent memory,
+knowledge graphs, and MCP-native interoperability with GitHub Copilot, Claude, ChatGPT, Cursor, and
+future agent ecosystems.
+
+Chieko is explicitly **not** meant to be "just another MCP server" — it is a modular platform. The
+records in this directory are how that platform's foundational decisions get made, challenged, and
+kept auditable over time. See [ADR-000](ADR-000-adopt-architecture-decision-records.md) for why this
+process exists at all.
+
+## Methodology
+
+Every ADR in this set follows two disciplines requested for this project, on top of the base
+Architecture Decision Record format:
+
+1. **Specification-Driven Development (SDD).** Requirements and constraints are written down and
+   agreed *before* alternatives are evaluated and *before* any implementation starts. An ADR's
+   `Requirements`/`Constraints` sections are the specification; if an implementation can't be traced
+   back to a requirement in an accepted ADR, that's a signal the spec is missing, not that the ADR
+   step can be skipped.
+2. **Grill Me review.** Every alternative is evaluated on the same nine dimensions (advantages,
+   disadvantages, complexity, cost, maintainability, scalability, security considerations, MCP
+   compatibility, GitHub Copilot compatibility), and every ADR includes a dedicated **Skeptical
+   Review** section that questions assumptions, names hidden risks, and checks for vendor lock-in
+   across *all* alternatives — including the one ultimately recommended. An option is not adopted
+   because it's the author's favorite; it's adopted because it survives the cross-examination.
+
+New ADRs should use [`template.md`](template.md) and follow the same structure.
+
+## Reference architectures analyzed
+
+These ADRs extract **patterns**, not vendor decisions, from three reference projects, replacing any
+proprietary or disallowed dependency with open alternatives:
+
+- **[HyperResearch](https://github.com/jordan-gibbs/hyperresearch)** — persistent research vault,
+  tiered research pipelines, source provenance, search-first design, quality/independence scoring.
+  Patterns reused directly in ADR-002, ADR-003, ADR-005, and ADR-006.
+- **[Second Brain](https://github.com/LindaHaviv/second-brain)** — shared memory, semantic search,
+  knowledge graph, multi-layer agent memory, self-maintaining knowledge base. Its **Oracle AI
+  Database** is explicitly out of scope; only the architectural patterns are kept, rebuilt on open
+  alternatives (ADR-002, ADR-003, ADR-004).
+- **[designing-real-world-ai-agents-workshop](https://github.com/miyake-san/designing-real-world-ai-agents-workshop)**
+  — Deep Research Agent + Writer Agent, MCP server design (tools/resources/prompts via FastMCP),
+  evaluator-optimizer loops, and the explicit, documented lesson that simple, tool-using agents
+  beat premature multi-agent complexity. Central to ADR-001, ADR-004, and ADR-005.
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| [ADR-000](ADR-000-adopt-architecture-decision-records.md) | Adopt Architecture Decision Records with Specification-Driven Development and Grill-Me Review | Accepted |
+| [ADR-001](ADR-001-modular-platform-architecture.md) | Modular Multi-Server MCP Platform Architecture | Proposed |
+| [ADR-002](ADR-002-persistent-memory-and-storage.md) | Persistent Memory and Storage Architecture | Proposed |
+| [ADR-003](ADR-003-knowledge-graph-architecture.md) | Knowledge Graph Architecture | Proposed |
+| [ADR-004](ADR-004-mcp-transport-and-agent-interoperability.md) | MCP Transport, Auth, and Cross-Agent Compatibility | Proposed |
+| [ADR-005](ADR-005-multi-agent-research-writing-orchestration.md) | Multi-Agent Orchestration for the Research-to-Writing Pipeline | Proposed |
+| [ADR-006](ADR-006-source-provenance-and-ingestion.md) | Source Provenance and Knowledge Ingestion Pipeline | Proposed |
+
+## How these decisions relate
+
+```
+ADR-000  Process: how we decide and record decisions (this index's own methodology)
+   |
+ADR-001  Platform topology: modular multi-server MCP platform
+   |-- ADR-004  How each server is reached (transport/auth) and by which agent ecosystems
+   |
+ADR-002  Storage: Markdown-first vault + SQLite (system of record for everything below)
+   |-- ADR-003  Knowledge graph: a view over ADR-002's store, not a new database
+   |-- ADR-006  Ingestion policy: what gets written to ADR-002's store, and when it's trusted
+   |
+ADR-005  Orchestration: how research/writing workflows call ADR-001's servers and
+         read/write ADR-002/ADR-003/ADR-006
+```
+
+## Status lifecycle
+
+- **Proposed** — written, evaluated, not yet acted on; open for review.
+- **Accepted** — the recommended option is the basis for implementation.
+- **Rejected** — considered and declined; kept for institutional memory.
+- **Superseded by ADR-XXX** — replaced by a later decision; the old record stays as history.
+- **Deprecated** — no longer applicable (e.g., the feature it governed was removed).
+
+All ADR-001 through ADR-006 records in this initial set are `Proposed`: they are architectural
+recommendations for review, not yet implementation commitments. Moving any of them to `Accepted`
+should happen in the pull request that begins implementing it, per ADR-000's migration path.
+
+## Adding a new ADR
+
+1. Copy [`template.md`](template.md) to `ADR-NNN-short-title.md`, using the next unused number —
+   check this file's index table first to avoid a collision.
+2. Fill in `Context` (problem statement, architectural context, requirements, constraints) before
+   writing any alternative — this is the SDD discipline.
+3. Write at least three alternatives, each scored on the same nine dimensions, each with named
+   technical and operational risks.
+4. Write the `Skeptical Review (Grill Me)` section last, after the alternatives are drafted —
+   actively look for reasons the recommendation could be wrong.
+5. Add the new row to the index table above.

@@ -51,7 +51,11 @@ chieko/
 └── docs/                  # Extended documentation
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for a full architectural overview.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for a full architectural overview. Foundational architecture
+decisions (platform topology, storage, knowledge graph, MCP transport, orchestration, ingestion) are
+recorded as Architecture Decision Records (ADRs) under [`docs/adr/`](docs/adr/README.md), following a
+Specification-Driven Development process with mandatory skeptical ("Grill Me") review of every
+alternative.
 
 ---
 
@@ -222,6 +226,7 @@ uv run pre-commit install
 ## 📚 Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture and design decisions
+- [docs/adr/](docs/adr/README.md) — Architecture Decision Records (ADRs) for foundational design decisions
 - [CONTRIBUTING.md](CONTRIBUTING.md) — How to contribute to Chieko
 - [ROADMAP.md](ROADMAP.md) — Project roadmap and phases
 - [examples/](examples/) — Usage examples and workflow demos
