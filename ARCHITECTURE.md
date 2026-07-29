@@ -20,6 +20,17 @@ Chieko is designed as a **modular, AI-first Research Operating System** built on
 
 ---
 
+## Architecture Decision Records
+
+Foundational architecture decisions (platform topology, storage, knowledge graph, MCP transport,
+orchestration, ingestion) are recorded as Architecture Decision Records (ADRs) under
+[`docs/adr/`](docs/adr/README.md), following a Specification-Driven Development process with
+mandatory skeptical ("Grill Me") review of every alternative. This document describes the
+resulting architecture; see the ADRs for the alternatives considered and the rationale behind
+each decision.
+
+---
+
 ## Layer Architecture
 
 ```
@@ -100,7 +111,7 @@ Article types: `TECHNICAL`, `BLOG_POST`, `EXECUTIVE_SUMMARY`, `LINKEDIN_POST`, `
 ### `packages/knowledge-graph` — Graph Intelligence
 
 Entity and relationship management:
-- `NetworkXGraph` — In-memory graph with JSON persistence; implements `KnowledgeGraphInterface`
+- `NetworkXGraph` — Implements `KnowledgeGraphInterface`; per [ADR-003](docs/adr/ADR-003-knowledge-graph-architecture.md), entities and relationships are persisted as tables (`graph_entities`, `graph_edges`) in the shared `KnowledgeDatabase` (`packages/knowledge-base`) rather than a standalone graph database. NetworkX itself is used only as an in-process algorithm cache — `load()` rebuilds it from the database on demand.
 - `EntityExtractor` — Regex-based entity extraction (URL, email, acronym, version)
 - Future: Neo4j backend via the same interface
 

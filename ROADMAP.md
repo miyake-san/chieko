@@ -59,7 +59,7 @@ This roadmap outlines the development phases for the Chieko platform.
 ### Milestones
 
 - [x] `Entity` and `Relationship` models
-- [x] `NetworkXGraph` — in-memory graph with JSON persistence
+- [x] `NetworkXGraph` — SQLite-backed graph store per [ADR-003](docs/adr/ADR-003-knowledge-graph-architecture.md); NetworkX is an in-process algorithm cache, not the persistence layer
 - [x] Basic regex-based entity extraction
 - [ ] NLP-powered entity extraction (spaCy / transformers)
 - [ ] LLM-powered relationship extraction

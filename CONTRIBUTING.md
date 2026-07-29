@@ -172,6 +172,12 @@ class TestKnowledgeItem:
 6. Add the package to the workspace in root `pyproject.toml`
 7. Add tests and update documentation
 
+Per [ADR-001](docs/adr/ADR-001-modular-platform-architecture.md), keep each server within a budget
+of ~10-20 tools — past that, agent tool-selection quality measurably degrades. This is enforced by
+`tests/integration/test_mcp_tool_budget.py`, which runs automatically for any server placed under
+`mcp/`. If a server's tool surface is approaching the budget, split it into a new server instead of
+growing past the limit.
+
 ---
 
 ## Adding a New Package
@@ -192,6 +198,9 @@ class TestKnowledgeItem:
 - **Tests**: All new features must have tests; all bug fixes must have regression tests
 - **CI**: All CI checks must pass before merging
 - **Scope**: Keep PRs focused — one feature or fix per PR
+- **ADRs**: If your change makes or revises an architecturally significant decision, link the
+  relevant [ADR](docs/adr/README.md) in the PR description, or add a new one (see
+  [ADR-000](docs/adr/ADR-000-adopt-architecture-decision-records.md))
 
 ---
 
