@@ -42,10 +42,7 @@ def _count_declared_tools(source: str) -> int:
     tool_count = 0
     found_list_tools = False
     for node in ast.walk(tree):
-        if (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name == "list_tools"
-        ):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "list_tools":
             found_list_tools = True
             for call in ast.walk(node):
                 if (

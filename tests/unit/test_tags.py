@@ -35,9 +35,7 @@ class TestTagManager:
     async def test_merge_tags_retags_items_and_removes_source(
         self, tag_manager: TagManager, database: KnowledgeDatabase
     ) -> None:
-        item = KnowledgeItem(
-            title="Merge Test", content="content", tags=[Tag(name="python")]
-        )
+        item = KnowledgeItem(title="Merge Test", content="content", tags=[Tag(name="python")])
         await database.upsert_item(item)
         await tag_manager.create_tag(Tag(name="python"))
         await tag_manager.create_tag(Tag(name="programming"))
@@ -53,9 +51,7 @@ class TestTagManager:
     async def test_merge_tags_target_without_existing_row(
         self, tag_manager: TagManager, database: KnowledgeDatabase
     ) -> None:
-        item = KnowledgeItem(
-            title="Merge Test", content="content", tags=[Tag(name="src")]
-        )
+        item = KnowledgeItem(title="Merge Test", content="content", tags=[Tag(name="src")])
         await database.upsert_item(item)
         await tag_manager.create_tag(Tag(name="src"))
 
