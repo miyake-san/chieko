@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-knowledge-base"
+version = "0.1.0"
+description = "Chieko knowledge base - Markdown-first storage with SQLite and full-text search"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "aiosqlite>=0.20",
+    "python-frontmatter>=1.1",
+    "markdown>=3.7",
+]
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_knowledge_base"]

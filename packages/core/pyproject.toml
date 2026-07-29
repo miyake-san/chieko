@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-core"
+version = "0.1.0"
+description = "Chieko core interfaces, models, and utilities"
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "python-dateutil>=2.9",
+    "structlog>=24.4",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_core"]

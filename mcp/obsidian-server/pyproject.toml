@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-obsidian-server"
+version = "0.1.0"
+description = "Chieko MCP Obsidian Server - Obsidian vault integration tools"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "chieko-knowledge-base",
+    "mcp>=1.0",
+    "python-frontmatter>=1.1",
+]
+
+[project.scripts]
+chieko-obsidian-server = "chieko_obsidian_server.server:main"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+chieko-knowledge-base = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_obsidian_server"]

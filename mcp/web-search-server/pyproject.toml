@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-web-search-server"
+version = "0.1.0"
+description = "Chieko MCP Web Search Server - exposes web search and page fetching tools"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "chieko-research-engine",
+    "mcp>=1.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+chieko-web-search-server = "chieko_web_search_server.server:main"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+chieko-research-engine = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_web_search_server"]

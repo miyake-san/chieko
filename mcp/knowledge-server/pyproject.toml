@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-knowledge-server"
+version = "0.1.0"
+description = "Chieko MCP Knowledge Server - exposes knowledge vault tools via MCP"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "chieko-knowledge-base",
+    "mcp>=1.0",
+]
+
+[project.scripts]
+chieko-knowledge-server = "chieko_knowledge_server.server:main"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+chieko-knowledge-base = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_knowledge_server"]
