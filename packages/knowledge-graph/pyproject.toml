@@ -9,11 +9,13 @@ description = "Chieko knowledge graph - entity extraction, relationship mapping,
 requires-python = ">=3.13"
 dependencies = [
     "chieko-core",
+    "chieko-knowledge-base",
     "networkx>=3.4",
 ]
 
 [tool.uv.sources]
 chieko-core = { workspace = true }
+chieko-knowledge-base = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["chieko_knowledge_graph"]

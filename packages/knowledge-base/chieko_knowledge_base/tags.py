@@ -47,14 +47,7 @@ class TagManager:
         target_tag = Tag(name=target) if not target_tag_data else Tag(**target_tag_data)
 
         for item_id in item_ids:
-            async with __import__("aiosqlite").connect(
-                self.database.db_path
-            ) as db:
-                await db.execute(
-                    "INSERT OR IGNORE INTO item_tags (item_id, tag_name) VALUES (?, ?)",
-                    (item_id, target),
-                )
-                await db.commit()
+            await self.database.retag_item(item_id, target)
 
         await self.database.delete_tag(source)
         return target_tag

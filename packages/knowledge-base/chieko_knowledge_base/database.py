@@ -8,7 +8,7 @@ from uuid import UUID
 
 import aiosqlite
 
-from chieko_core.models import KnowledgeItem, Tag
+from chieko_core.models import Entity, KnowledgeItem, Relationship, Tag
 
 
 class KnowledgeDatabase:
@@ -54,6 +54,37 @@ class KnowledgeDatabase:
                     tag_name TEXT NOT NULL,
                     PRIMARY KEY (item_id, tag_name)
                 )
+            """)
+            # Knowledge graph tables (ADR-003: graph-as-a-view over the relational
+            # store, rather than a standalone second database).
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS graph_entities (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    entity_type TEXT NOT NULL,
+                    description TEXT,
+                    properties_json TEXT NOT NULL DEFAULT '{}',
+                    source_ids_json TEXT NOT NULL DEFAULT '[]'
+                )
+            """)
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS graph_edges (
+                    id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    relationship_type TEXT NOT NULL,
+                    weight REAL NOT NULL DEFAULT 1.0,
+                    properties_json TEXT NOT NULL DEFAULT '{}',
+                    evidence TEXT
+                )
+            """)
+            await db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_graph_edges_source
+                ON graph_edges(source_id)
+            """)
+            await db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_graph_edges_target
+                ON graph_edges(target_id)
             """)
             await db.commit()
 
@@ -200,3 +231,83 @@ class KnowledgeDatabase:
             )
             await db.commit()
             return (cursor.rowcount or 0) > 0
+
+    async def retag_item(self, item_id: str, tag_name: str) -> None:
+        """Associate an item with a tag, ignoring the write if it already exists."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO item_tags (item_id, tag_name) VALUES (?, ?)",
+                (item_id, tag_name),
+            )
+            await db.commit()
+
+    async def upsert_entity(self, entity: Entity) -> None:
+        """Insert or update a knowledge-graph entity (ADR-003)."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO graph_entities
+                    (id, name, entity_type, description, properties_json, source_ids_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    entity_type = excluded.entity_type,
+                    description = excluded.description,
+                    properties_json = excluded.properties_json,
+                    source_ids_json = excluded.source_ids_json
+                """,
+                (
+                    str(entity.id),
+                    entity.name,
+                    entity.entity_type,
+                    entity.description,
+                    json.dumps(entity.properties),
+                    json.dumps([str(s) for s in entity.source_ids]),
+                ),
+            )
+            await db.commit()
+
+    async def list_entity_rows(self) -> list[dict]:
+        """List all knowledge-graph entities as raw rows."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute("SELECT * FROM graph_entities") as cursor:
+                rows = await cursor.fetchall()
+                return [dict(row) for row in rows]
+
+    async def add_edge(self, relationship: Relationship) -> None:
+        """Insert or update a knowledge-graph edge (ADR-003)."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO graph_edges
+                    (id, source_id, target_id, relationship_type, weight,
+                     properties_json, evidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    source_id = excluded.source_id,
+                    target_id = excluded.target_id,
+                    relationship_type = excluded.relationship_type,
+                    weight = excluded.weight,
+                    properties_json = excluded.properties_json,
+                    evidence = excluded.evidence
+                """,
+                (
+                    str(relationship.id),
+                    str(relationship.source_entity_id),
+                    str(relationship.target_entity_id),
+                    relationship.relationship_type,
+                    relationship.weight,
+                    json.dumps(relationship.properties),
+                    relationship.evidence,
+                ),
+            )
+            await db.commit()
+
+    async def list_edge_rows(self) -> list[dict]:
+        """List all knowledge-graph edges as raw rows."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute("SELECT * FROM graph_edges") as cursor:
+                rows = await cursor.fetchall()
+                return [dict(row) for row in rows]

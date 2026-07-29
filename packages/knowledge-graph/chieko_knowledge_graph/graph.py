@@ -3,25 +3,34 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from uuid import UUID
 
 import networkx as nx
 
 from chieko_core.interfaces import KnowledgeGraphInterface
 from chieko_core.models import Entity, Relationship
+from chieko_knowledge_base.database import KnowledgeDatabase
 
 
 class NetworkXGraph(KnowledgeGraphInterface):
-    """In-memory knowledge graph backed by NetworkX with JSON persistence."""
+    """In-memory knowledge graph backed by NetworkX.
 
-    def __init__(self, persist_path: Path | None = None) -> None:
+    Per ADR-003 (graph-as-a-view over the relational store), entities and
+    relationships are persisted as tables in the shared
+    :class:`~chieko_knowledge_base.database.KnowledgeDatabase` rather than a
+    standalone graph-specific database. NetworkX is used only as an
+    in-process algorithm cache: writes go straight to the database, and
+    ``load`` rebuilds the in-memory graph from it on demand (e.g. at
+    startup, or after external changes).
+    """
+
+    def __init__(self, database: KnowledgeDatabase) -> None:
+        self.database = database
         self.graph: nx.DiGraph = nx.DiGraph()
-        self.persist_path = persist_path
         self._entities: dict[str, Entity] = {}
 
-    async def add_entity(self, entity: Entity) -> Entity:
-        """Add an entity node to the graph."""
+    def _index_entity(self, entity: Entity) -> None:
+        """Add an entity to the in-memory cache and graph."""
         key = str(entity.id)
         self._entities[key] = entity
         self.graph.add_node(
@@ -30,10 +39,9 @@ class NetworkXGraph(KnowledgeGraphInterface):
             entity_type=entity.entity_type,
             description=entity.description,
         )
-        return entity
 
-    async def add_relationship(self, relationship: Relationship) -> Relationship:
-        """Add a directed edge between two entity nodes."""
+    def _index_edge(self, relationship: Relationship) -> None:
+        """Add a relationship to the in-memory graph."""
         self.graph.add_edge(
             str(relationship.source_entity_id),
             str(relationship.target_entity_id),
@@ -42,6 +50,17 @@ class NetworkXGraph(KnowledgeGraphInterface):
             weight=relationship.weight,
             evidence=relationship.evidence,
         )
+
+    async def add_entity(self, entity: Entity) -> Entity:
+        """Persist an entity to the database and index it in the graph."""
+        await self.database.upsert_entity(entity)
+        self._index_entity(entity)
+        return entity
+
+    async def add_relationship(self, relationship: Relationship) -> Relationship:
+        """Persist a relationship to the database and index it in the graph."""
+        await self.database.add_edge(relationship)
+        self._index_edge(relationship)
         return relationship
 
     async def get_neighbors(
@@ -90,36 +109,29 @@ class NetworkXGraph(KnowledgeGraphInterface):
         except nx.NodeNotFound:
             return []
 
-    def save(self) -> None:
-        """Persist the graph to JSON."""
-        if not self.persist_path:
-            return
-        data = {
-            "entities": {
-                k: v.model_dump(mode="json") for k, v in self._entities.items()
-            },
-            "edges": [
-                {
-                    "source": str(u),
-                    "target": str(v),
-                    **dict(attrs),
-                }
-                for u, v, attrs in self.graph.edges(data=True)
-            ],
-        }
-        self.persist_path.parent.mkdir(parents=True, exist_ok=True)
-        self.persist_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    async def load(self) -> None:
+        """Rebuild the in-memory graph cache from the database."""
+        self.graph = nx.DiGraph()
+        self._entities = {}
+        for row in await self.database.list_entity_rows():
+            entity = Entity(
+                id=row["id"],
+                name=row["name"],
+                entity_type=row["entity_type"],
+                description=row["description"],
+                properties=json.loads(row["properties_json"]),
+                source_ids=json.loads(row["source_ids_json"]),
+            )
+            self._index_entity(entity)
+        for row in await self.database.list_edge_rows():
+            relationship = Relationship(
+                id=row["id"],
+                source_entity_id=row["source_id"],
+                target_entity_id=row["target_id"],
+                relationship_type=row["relationship_type"],
+                weight=row["weight"],
+                properties=json.loads(row["properties_json"]),
+                evidence=row["evidence"],
+            )
+            self._index_edge(relationship)
 
-    def load(self) -> None:
-        """Load the graph from JSON."""
-        if not self.persist_path or not self.persist_path.exists():
-            return
-        data = json.loads(self.persist_path.read_text(encoding="utf-8"))
-        for k, entity_data in data.get("entities", {}).items():
-            entity = Entity(**entity_data)
-            self._entities[k] = entity
-            self.graph.add_node(k, **entity.model_dump(mode="json"))
-        for edge in data.get("edges", []):
-            source = edge.pop("source")
-            target = edge.pop("target")
-            self.graph.add_edge(source, target, **edge)

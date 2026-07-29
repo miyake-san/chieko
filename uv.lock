@@ -327,12 +327,14 @@ version = "0.1.0"
 source = { editable = "packages/knowledge-graph" }
 dependencies = [
     { name = "chieko-core" },
+    { name = "chieko-knowledge-base" },
     { name = "networkx" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "chieko-core", editable = "packages/core" },
+    { name = "chieko-knowledge-base", editable = "packages/knowledge-base" },
     { name = "networkx", specifier = ">=3.4" },
 ]
 
