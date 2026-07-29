@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from chieko_core.models import KnowledgeItem, Tag
 from chieko_knowledge_base.database import KnowledgeDatabase
 from chieko_knowledge_base.tags import TagManager

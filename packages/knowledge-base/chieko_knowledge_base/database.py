@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import aiosqlite
@@ -267,7 +268,7 @@ class KnowledgeDatabase:
             )
             await db.commit()
 
-    async def list_entity_rows(self) -> list[dict]:
+    async def list_entity_rows(self) -> list[dict[str, Any]]:
         """List all knowledge-graph entities as raw rows."""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
@@ -304,7 +305,7 @@ class KnowledgeDatabase:
             )
             await db.commit()
 
-    async def list_edge_rows(self) -> list[dict]:
+    async def list_edge_rows(self) -> list[dict[str, Any]]:
         """List all knowledge-graph edges as raw rows."""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
