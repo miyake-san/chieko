@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-research-server"
+version = "0.1.0"
+description = "Chieko MCP Research Server - exposes research workflow tools via MCP"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "chieko-knowledge-base",
+    "chieko-research-engine",
+    "mcp>=1.0",
+    "uvicorn>=0.32",
+]
+
+[project.scripts]
+chieko-research-server = "chieko_research_server.server:main"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+chieko-knowledge-base = { workspace = true }
+chieko-research-engine = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_research_server"]

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-cli"
+version = "0.1.0"
+description = "Chieko CLI - command-line interface for the Chieko knowledge platform"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "chieko-knowledge-base",
+    "chieko-research-engine",
+    "chieko-article-generator",
+    "click>=8.1",
+    "rich>=13.9",
+]
+
+[project.scripts]
+chieko = "chieko_cli.main:cli"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+chieko-knowledge-base = { workspace = true }
+chieko-research-engine = { workspace = true }
+chieko-article-generator = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_cli"]

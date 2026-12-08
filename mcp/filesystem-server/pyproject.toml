@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-filesystem-server"
+version = "0.1.0"
+description = "Chieko MCP Filesystem Server - safe filesystem access for AI agents"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "mcp>=1.0",
+]
+
+[project.scripts]
+chieko-filesystem-server = "chieko_filesystem_server.server:main"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_filesystem_server"]

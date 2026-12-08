@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chieko-web"
+version = "0.1.0"
+description = "Chieko Web - web interface for the Chieko knowledge platform"
+requires-python = ">=3.13"
+dependencies = [
+    "chieko-core",
+    "chieko-knowledge-base",
+    "chieko-research-engine",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+]
+
+[project.scripts]
+chieko-web = "chieko_web.main:main"
+
+[tool.uv.sources]
+chieko-core = { workspace = true }
+chieko-knowledge-base = { workspace = true }
+chieko-research-engine = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["chieko_web"]
