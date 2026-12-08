@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "chieko-core",
     "chieko-knowledge-base",
-    "mcp>=1.0",
+    "mcp>=2.2.0",
 ]
 
 [project.scripts]

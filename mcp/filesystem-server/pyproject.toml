@@ -9,7 +9,7 @@ description = "Chieko MCP Filesystem Server - safe filesystem access for AI agen
 requires-python = ">=3.13"
 dependencies = [
     "chieko-core",
-    "mcp>=1.0",
+    "mcp>=2.2.0",
 ]
 
 [project.scripts]
