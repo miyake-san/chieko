@@ -45,14 +45,14 @@
     {
       "area": "markdown",
       "case": "without-summary-tags-sources",
-      "expect": "identical",
+      "expect": "diverges:FMT-1",
       "expected": "markdown/without-summary-tags-sources.expected.json",
       "input": "markdown/without-summary-tags-sources.input.json"
     },
     {
       "area": "markdown",
       "case": "with-summary-tags-sources",
-      "expect": "identical",
+      "expect": "diverges:FMT-1,FMT-2",
       "expected": "markdown/with-summary-tags-sources.expected.json",
       "input": "markdown/with-summary-tags-sources.input.json"
     },
@@ -83,6 +83,153 @@
       "expect": "identical",
       "expected": "extract/dropped-elements.expected.json",
       "input": "extract/dropped-elements.input.json"
+    },
+    {
+      "area": "search",
+      "case": "normal-rust",
+      "expect": "diverges:KB-2",
+      "expected": "search/normal-rust.expected.json",
+      "input": "search/normal-rust.input.json"
+    },
+    {
+      "area": "search",
+      "case": "normal-multi-term",
+      "expect": "diverges:KB-2",
+      "expected": "search/normal-multi-term.expected.json",
+      "input": "search/normal-multi-term.input.json"
+    },
+    {
+      "area": "search",
+      "case": "hostile-cpp",
+      "expect": "diverges:KB-1",
+      "expected": "search/hostile-cpp.expected.json",
+      "input": "search/hostile-cpp.input.json"
+    },
+    {
+      "area": "search",
+      "case": "hostile-hyphen",
+      "expect": "diverges:KB-1",
+      "expected": "search/hostile-hyphen.expected.json",
+      "input": "search/hostile-hyphen.input.json"
+    },
+    {
+      "area": "search",
+      "case": "hostile-open-quote",
+      "expect": "diverges:KB-1",
+      "expected": "search/hostile-open-quote.expected.json",
+      "input": "search/hostile-open-quote.input.json"
+    },
+    {
+      "area": "search",
+      "case": "hostile-and",
+      "expect": "diverges:KB-1",
+      "expected": "search/hostile-and.expected.json",
+      "input": "search/hostile-and.input.json"
+    },
+    {
+      "area": "tags",
+      "case": "create-list",
+      "expect": "identical",
+      "expected": "tags/create-list.expected.json",
+      "input": "tags/create-list.input.json"
+    },
+    {
+      "area": "tags",
+      "case": "merge-delete",
+      "expect": "diverges:KB-7",
+      "expected": "tags/merge-delete.expected.json",
+      "input": "tags/merge-delete.input.json"
+    },
+    {
+      "area": "tags",
+      "case": "unregistered-in-use",
+      "expect": "diverges:KB-8",
+      "expected": "tags/unregistered-in-use.expected.json",
+      "input": "tags/unregistered-in-use.input.json"
+    },
+    {
+      "area": "sessions",
+      "case": "mutations",
+      "expect": "identical",
+      "expected": "sessions/mutations.expected.json",
+      "input": "sessions/mutations.input.json"
+    },
+    {
+      "area": "sessions",
+      "case": "update-missing",
+      "expect": "diverges:RE-5",
+      "expected": "sessions/update-missing.expected.json",
+      "input": "sessions/update-missing.input.json"
+    },
+    {
+      "area": "sessions",
+      "case": "invalid-status",
+      "expect": "diverges:RE-4",
+      "expected": "sessions/invalid-status.expected.json",
+      "input": "sessions/invalid-status.input.json"
+    },
+    {
+      "area": "cli",
+      "case": "knowledge-basic",
+      "expect": "identical",
+      "expected": "cli/knowledge-basic.expected.json",
+      "input": "cli/knowledge-basic.input.json"
+    },
+    {
+      "area": "cli",
+      "case": "research-basic",
+      "expect": "identical",
+      "expected": "cli/research-basic.expected.json",
+      "input": "cli/research-basic.input.json"
+    },
+    {
+      "area": "cli",
+      "case": "research-list",
+      "expect": "identical",
+      "expected": "cli/research-list.expected.json",
+      "input": "cli/research-list.input.json"
+    },
+    {
+      "area": "cli",
+      "case": "rich-markup",
+      "expect": "diverges:CLI-1",
+      "expected": "cli/rich-markup.expected.json",
+      "input": "cli/rich-markup.input.json"
+    },
+    {
+      "area": "cli",
+      "case": "report-wrap",
+      "expect": "diverges:CLI-2",
+      "expected": "cli/report-wrap.expected.json",
+      "input": "cli/report-wrap.input.json"
+    },
+    {
+      "area": "cli",
+      "case": "missing-session",
+      "expect": "diverges:CLI-3",
+      "expected": "cli/missing-session.expected.json",
+      "input": "cli/missing-session.input.json"
+    },
+    {
+      "area": "web",
+      "case": "six-routes",
+      "expect": "identical",
+      "expected": "web/six-routes.expected.json",
+      "input": "web/six-routes.input.json"
+    },
+    {
+      "area": "web",
+      "case": "hostile-search",
+      "expect": "diverges:WEB-3",
+      "expected": "web/hostile-search.expected.json",
+      "input": "web/hostile-search.input.json"
+    },
+    {
+      "area": "web",
+      "case": "validation",
+      "expect": "diverges:WEB-4",
+      "expected": "web/validation.expected.json",
+      "input": "web/validation.input.json"
     },
     {
       "area": "mcp",
@@ -118,10 +265,80 @@
       "expect": "diverges:MCP-8",
       "expected": "mcp/obsidian.expected.json",
       "input": "mcp/obsidian.input.json"
+    },
+    {
+      "area": "tools-list",
+      "case": "knowledge",
+      "expect": "identical",
+      "expected": "tools-list/knowledge.expected.json",
+      "input": "tools-list/knowledge.input.json"
+    },
+    {
+      "area": "tools-list",
+      "case": "research",
+      "expect": "identical",
+      "expected": "tools-list/research.expected.json",
+      "input": "tools-list/research.input.json"
+    },
+    {
+      "area": "tools-list",
+      "case": "web-search",
+      "expect": "identical",
+      "expected": "tools-list/web-search.expected.json",
+      "input": "tools-list/web-search.input.json"
+    },
+    {
+      "area": "tools-list",
+      "case": "filesystem",
+      "expect": "identical",
+      "expected": "tools-list/filesystem.expected.json",
+      "input": "tools-list/filesystem.input.json"
+    },
+    {
+      "area": "tools-list",
+      "case": "obsidian",
+      "expect": "identical",
+      "expected": "tools-list/obsidian.expected.json",
+      "input": "tools-list/obsidian.input.json"
+    },
+    {
+      "area": "stdio",
+      "case": "knowledge",
+      "expect": "identical",
+      "expected": "stdio/knowledge.expected.json",
+      "input": "stdio/knowledge.input.json"
+    },
+    {
+      "area": "stdio",
+      "case": "research",
+      "expect": "identical",
+      "expected": "stdio/research.expected.json",
+      "input": "stdio/research.input.json"
+    },
+    {
+      "area": "stdio",
+      "case": "web-search",
+      "expect": "diverges:RE-7",
+      "expected": "stdio/web-search.expected.json",
+      "input": "stdio/web-search.input.json"
+    },
+    {
+      "area": "stdio",
+      "case": "filesystem",
+      "expect": "identical",
+      "expected": "stdio/filesystem.expected.json",
+      "input": "stdio/filesystem.input.json"
+    },
+    {
+      "area": "stdio",
+      "case": "obsidian",
+      "expect": "identical",
+      "expected": "stdio/obsidian.expected.json",
+      "input": "stdio/obsidian.input.json"
     }
   ],
   "format": 1,
   "generated_at": "2026-12-09",
-  "git_head": "01c09c88f24dd657ffc0cc87f2f57b11e29c746f",
+  "git_head": "147cac838d11a7808dfc24edc777acbde89ffe6a",
   "legacy_uv_lock_sha256": "c9436b963cdb2f773039b0f94e1afec000ec15c3fcee662f5ef5e70e731b8954"
 }

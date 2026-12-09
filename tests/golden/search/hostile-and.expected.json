@@ -1,0 +1,7 @@
+{
+  "error": {
+    "error": "fts5: syntax error near \"AND\"",
+    "error_type": "OperationalError"
+  },
+  "query": "AND"
+}

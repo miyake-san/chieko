@@ -1,0 +1,36 @@
+{
+  "calls": [
+    {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "json": {
+        "content": "conteúdo",
+        "summary": "resumo",
+        "tags": [
+          "rust"
+        ],
+        "title": "Rust"
+      },
+      "method": "POST",
+      "path": "/knowledge"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/search?q=conte%C3%BAdo"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/00000000-0000-4000-8000-000000000701"
+    },
+    {
+      "method": "DELETE",
+      "path": "/knowledge/00000000-0000-4000-8000-000000000701"
+    }
+  ]
+}

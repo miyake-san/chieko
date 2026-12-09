@@ -1,0 +1,35 @@
+{
+  "items": [
+    {
+      "content": "Rust ownership and borrowing prevent data races.",
+      "id": "00000000-0000-4000-8000-000000000501",
+      "summary": "safe Rust",
+      "tags": [
+        "rust",
+        "systems"
+      ],
+      "title": "Rust ownership"
+    },
+    {
+      "content": "SQLite FTS5 indexes text for search.",
+      "id": "00000000-0000-4000-8000-000000000502",
+      "summary": "full text",
+      "tags": [
+        "database"
+      ],
+      "title": "SQLite FTS"
+    },
+    {
+      "content": "A small Rust service can use SQLite.",
+      "id": "00000000-0000-4000-8000-000000000503",
+      "summary": null,
+      "tags": [
+        "rust",
+        "database"
+      ],
+      "title": "Rust and SQLite"
+    }
+  ],
+  "limit": 10,
+  "query": "\"aberta"
+}

@@ -1,0 +1,147 @@
+{
+  "add_note": {
+    "created_at": "2025-03-09T14:05:59Z",
+    "description": "descrição",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "knowledge_items": [],
+    "metadata": {},
+    "notes": "\n\n## 2025-03-09T14:05:59+00:00\nNota fixa",
+    "sources": [
+      {
+        "accessed_at": "2025-03-09T14:05:59Z",
+        "author": null,
+        "id": "00000000-0000-4000-8000-000000000522",
+        "metadata": {},
+        "published_at": null,
+        "raw_content": null,
+        "source_type": "web",
+        "title": "Fonte fixa",
+        "url": "https://example.test/source"
+      }
+    ],
+    "status": "active",
+    "tags": [
+      {
+        "color": null,
+        "description": null,
+        "name": "rust"
+      }
+    ],
+    "title": "Sessão de paridade",
+    "updated_at": "2025-03-09T14:05:59Z"
+  },
+  "add_source": {
+    "created_at": "2025-03-09T14:05:59Z",
+    "description": "descrição",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "knowledge_items": [],
+    "metadata": {},
+    "notes": "",
+    "sources": [
+      {
+        "accessed_at": "2025-03-09T14:05:59Z",
+        "author": null,
+        "id": "00000000-0000-4000-8000-000000000522",
+        "metadata": {},
+        "published_at": null,
+        "raw_content": null,
+        "source_type": "web",
+        "title": "Fonte fixa",
+        "url": "https://example.test/source"
+      }
+    ],
+    "status": "active",
+    "tags": [
+      {
+        "color": null,
+        "description": null,
+        "name": "rust"
+      }
+    ],
+    "title": "Sessão de paridade",
+    "updated_at": "2025-03-09T14:05:59Z"
+  },
+  "complete": {
+    "created_at": "2025-03-09T14:05:59Z",
+    "description": "descrição",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "knowledge_items": [],
+    "metadata": {},
+    "notes": "\n\n## 2025-03-09T14:05:59+00:00\nNota fixa",
+    "sources": [
+      {
+        "accessed_at": "2025-03-09T14:05:59Z",
+        "author": null,
+        "id": "00000000-0000-4000-8000-000000000522",
+        "metadata": {},
+        "published_at": null,
+        "raw_content": null,
+        "source_type": "web",
+        "title": "Fonte fixa",
+        "url": "https://example.test/source"
+      }
+    ],
+    "status": "completed",
+    "tags": [
+      {
+        "color": null,
+        "description": null,
+        "name": "rust"
+      }
+    ],
+    "title": "Sessão de paridade",
+    "updated_at": "2025-03-09T14:05:59Z"
+  },
+  "created": {
+    "created_at": "2025-03-09T14:05:59Z",
+    "description": "descrição",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "knowledge_items": [],
+    "metadata": {},
+    "notes": "",
+    "sources": [],
+    "status": "active",
+    "tags": [
+      {
+        "color": null,
+        "description": null,
+        "name": "rust"
+      }
+    ],
+    "title": "Sessão de paridade",
+    "updated_at": "2025-03-09T14:05:59Z"
+  },
+  "list": [
+    {
+      "created_at": "2025-03-09T14:05:59Z",
+      "description": "descrição",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "knowledge_items": [],
+      "metadata": {},
+      "notes": "\n\n## 2025-03-09T14:05:59+00:00\nNota fixa",
+      "sources": [
+        {
+          "accessed_at": "2025-03-09T14:05:59Z",
+          "author": null,
+          "id": "00000000-0000-4000-8000-000000000522",
+          "metadata": {},
+          "published_at": null,
+          "raw_content": null,
+          "source_type": "web",
+          "title": "Fonte fixa",
+          "url": "https://example.test/source"
+        }
+      ],
+      "status": "completed",
+      "tags": [
+        {
+          "color": null,
+          "description": null,
+          "name": "rust"
+        }
+      ],
+      "title": "Sessão de paridade",
+      "updated_at": "2025-03-09T14:05:59Z"
+    }
+  ]
+}

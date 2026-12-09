@@ -1,0 +1,16 @@
+{
+  "initialize": {
+    "capabilities": {},
+    "clientInfo": {
+      "name": "golden",
+      "version": "1"
+    },
+    "protocolVersion": "2024-11-05"
+  },
+  "tools_call": {
+    "arguments": {
+      "url": "not-a-url"
+    },
+    "name": "fetch_page"
+  }
+}

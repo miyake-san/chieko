@@ -1,0 +1,6 @@
+{
+  "error": {
+    "error": "'unknown' is not a valid ResearchSessionStatus",
+    "error_type": "ValueError"
+  }
+}

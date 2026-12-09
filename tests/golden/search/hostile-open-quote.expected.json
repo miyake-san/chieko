@@ -1,0 +1,7 @@
+{
+  "error": {
+    "error": "unterminated string",
+    "error_type": "OperationalError"
+  },
+  "query": "\"aberta"
+}

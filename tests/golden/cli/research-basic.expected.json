@@ -1,0 +1,24 @@
+{
+  "calls": [
+    {
+      "args": [
+        "research",
+        "new",
+        "Sessão",
+        "--description",
+        "Descrição"
+      ],
+      "exit_code": 0,
+      "output": "✓ Session 'Sessão' created\n  ID: 00000000-0000-4000-8000-000000000001\n"
+    },
+    {
+      "args": [
+        "research",
+        "report",
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "exit_code": 0,
+      "output": "# Research Report: Sessão\n\n> Generated: 2025-03-09 14:05 UTC\n> Status: Active\n\n## Overview\n\nDescrição\n\n\n---\n*Session ID: 00000000-0000-4000-8000-000000000001*\n"
+    }
+  ]
+}

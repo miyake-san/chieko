@@ -1,0 +1,14 @@
+{
+  "calls": [
+    {
+      "args": [
+        "knowledge",
+        "add",
+        "[bold]literal[/bold]",
+        "corpo"
+      ],
+      "exit_code": 0,
+      "output": "✓ Added 'literal' (00000000-0000-4000-8000-000000000001)\n"
+    }
+  ]
+}

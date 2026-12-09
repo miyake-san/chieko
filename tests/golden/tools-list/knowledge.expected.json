@@ -1,0 +1,81 @@
+[
+  {
+    "description": "Add a knowledge item to the Chieko vault.",
+    "inputSchema": {
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "content"
+      ],
+      "type": "object"
+    },
+    "name": "add_knowledge"
+  },
+  {
+    "description": "Full-text search the Chieko knowledge vault.",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 10,
+          "type": "integer"
+        },
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "search_knowledge"
+  },
+  {
+    "description": "Get a specific knowledge item by ID.",
+    "inputSchema": {
+      "properties": {
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_knowledge"
+  },
+  {
+    "description": "List knowledge items with optional pagination.",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 20,
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_knowledge"
+  }
+]

@@ -1,0 +1,77 @@
+{
+  "call": {
+    "name": "list_files",
+    "output": [
+      {
+        "text": "[]",
+        "type": "text"
+      }
+    ]
+  },
+  "tools": [
+    {
+      "description": "Read a file from the allowed filesystem root.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "description": "Relative file path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "read_file"
+    },
+    {
+      "description": "Write content to a file in the allowed filesystem root.",
+      "inputSchema": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "write_file"
+    },
+    {
+      "description": "List files in a directory under the allowed root.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "default": ".",
+            "description": "Relative directory path",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_files"
+    },
+    {
+      "description": "Delete a file from the allowed filesystem root.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "delete_file"
+    }
+  ]
+}

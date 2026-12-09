@@ -1,0 +1,18 @@
+[
+  {
+    "description": "Fetch the content of a web page and return its text, title, and metadata.",
+    "inputSchema": {
+      "properties": {
+        "url": {
+          "description": "The URL to fetch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "fetch_page"
+  }
+]

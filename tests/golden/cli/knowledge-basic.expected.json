@@ -1,0 +1,35 @@
+{
+  "calls": [
+    {
+      "args": [
+        "knowledge",
+        "add",
+        "Nota",
+        "Rust content",
+        "--tags",
+        "rust",
+        "-t",
+        "systems"
+      ],
+      "exit_code": 0,
+      "output": "✓ Added 'Nota' (00000000-0000-4000-8000-000000000001)\n"
+    },
+    {
+      "args": [
+        "knowledge",
+        "search",
+        "missing"
+      ],
+      "exit_code": 0,
+      "output": "No results for 'missing'\n"
+    },
+    {
+      "args": [
+        "knowledge",
+        "list"
+      ],
+      "exit_code": 0,
+      "output": "         Knowledge Vault         \n┏━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━┓\n┃ ID       ┃ Title ┃ Updated    ┃\n┡━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━┩\n│ 00000000 │ Nota  │ 2025-03-09 │\n└──────────┴───────┴────────────┘\n"
+    }
+  ]
+}

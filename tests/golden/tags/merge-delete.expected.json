@@ -1,0 +1,17 @@
+{
+  "after_delete": [],
+  "after_merge": [
+    {
+      "color": "#123456",
+      "description": null,
+      "name": "target"
+    }
+  ],
+  "deleted": true,
+  "item_tags_json": "[{\"name\": \"source\", \"color\": null, \"description\": null}, {\"name\": \"target\", \"color\": null, \"description\": null}]",
+  "merged": {
+    "color": "#123456",
+    "description": null,
+    "name": "target"
+  }
+}

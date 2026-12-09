@@ -116,6 +116,28 @@ def source_from_spec(spec: dict[str, Any]) -> Any:
     )
 
 
+def item_from_spec(spec: dict[str, Any]) -> Any:
+    """Build a legacy KnowledgeItem without relying on wall-clock/UUID defaults."""
+
+    from chieko_core.models import KnowledgeItem, Tag
+
+    return KnowledgeItem(
+        id=UUID(spec["id"]),
+        title=spec["title"],
+        content=spec["content"],
+        summary=spec.get("summary"),
+        tags=[Tag(name=name) for name in spec.get("tags", [])],
+        sources=[source_from_spec(source) for source in spec.get("sources", [])],
+        created_at=datetime.fromisoformat(spec.get("created_at", FIXED_NOW.isoformat())),
+        updated_at=datetime.fromisoformat(spec.get("updated_at", FIXED_NOW.isoformat())),
+        frontmatter=spec.get("frontmatter", {}),
+    )
+
+
+def session_json(session: Any) -> Any:
+    return session.model_dump(mode="json")
+
+
 def session_from_spec(spec: dict[str, Any]) -> Any:
     from chieko_core.models import ResearchSession, ResearchSessionStatus, Tag
 
@@ -304,7 +326,7 @@ def make_markdown_cases(manifest: list[dict[str, Any]]) -> None:
                 "title": "Nota mínima",
                 "content": "Corpo sem metadados opcionais.",
             },
-            "identical",
+            "diverges:FMT-1",
         ),
         (
             "with-summary-tags-sources",
@@ -323,7 +345,7 @@ def make_markdown_cases(manifest: list[dict[str, Any]]) -> None:
                 ],
                 "frontmatter": {"author": "Ada", "custom": "valor"},
             },
-            "identical",
+            "diverges:FMT-1,FMT-2",
         ),
     ]
     for name, input_value, expectation in cases:
@@ -415,6 +437,391 @@ def make_extract_cases(manifest: list[dict[str, Any]]) -> None:
         manifest.append(
             {
                 "area": "extract",
+                "case": name,
+                "input": str(input_path.relative_to(OUT)),
+                "expected": str(expected_path.relative_to(OUT)),
+                "expect": expectation,
+            }
+        )
+
+
+def make_search_cases(manifest: list[dict[str, Any]]) -> None:
+    from chieko_knowledge_base.vault import KnowledgeVault
+
+    items = [
+        {
+            "id": str(fixed_uuid(501)),
+            "title": "Rust ownership",
+            "content": "Rust ownership and borrowing prevent data races.",
+            "summary": "safe Rust",
+            "tags": ["rust", "systems"],
+        },
+        {
+            "id": str(fixed_uuid(502)),
+            "title": "SQLite FTS",
+            "content": "SQLite FTS5 indexes text for search.",
+            "summary": "full text",
+            "tags": ["database"],
+        },
+        {
+            "id": str(fixed_uuid(503)),
+            "title": "Rust and SQLite",
+            "content": "A small Rust service can use SQLite.",
+            "summary": None,
+            "tags": ["rust", "database"],
+        },
+    ]
+    cases = [
+        ("normal-rust", "rust", "diverges:KB-2"),
+        ("normal-multi-term", "Rust SQLite", "diverges:KB-2"),
+        ("hostile-cpp", "C++", "diverges:KB-1"),
+        ("hostile-hyphen", "foo-bar", "diverges:KB-1"),
+        ("hostile-open-quote", '"aberta', "diverges:KB-1"),
+        ("hostile-and", "AND", "diverges:KB-1"),
+    ]
+
+    async def execute(root: Path, query: str) -> dict[str, Any]:
+        vault = KnowledgeVault(root / "vault", root / "knowledge.db")
+        await vault.initialize()
+        for spec in items:
+            await vault.add_item(item_from_spec(spec))
+        try:
+            found = await vault.search(query, limit=10)
+            return {"ids": [str(item.id) for item in found], "query": query}
+        except Exception as exc:  # expected for raw FTS syntax errors
+            return {"error": error_value(exc), "query": query}
+
+    for name, query, expectation in cases:
+        with tempfile.TemporaryDirectory(prefix="chieko-golden-search-") as root:
+            output = asyncio.run(execute(Path(root), query))
+        input_value = {"items": items, "query": query, "limit": 10}
+        input_path = OUT / "search" / f"{name}.input.json"
+        expected_path = OUT / "search" / f"{name}.expected.json"
+        write_input(input_path, input_value)
+        write_expected(expected_path, output, is_json=True)
+        manifest.append(
+            {
+                "area": "search",
+                "case": name,
+                "input": str(input_path.relative_to(OUT)),
+                "expected": str(expected_path.relative_to(OUT)),
+                "expect": expectation,
+            }
+        )
+
+
+def make_tag_cases(manifest: list[dict[str, Any]]) -> None:
+    from chieko_core.models import Tag
+    from chieko_knowledge_base.vault import KnowledgeVault
+
+    async def execute_create(root: Path) -> dict[str, Any]:
+        vault = KnowledgeVault(root / "vault", root / "knowledge.db")
+        await vault.initialize()
+        for tag in [
+            Tag(name="rust", color="#ce422b", description="Rust language"),
+            Tag(name="research"),
+        ]:
+            await vault.tag_manager.create_tag(tag)
+        return {"tags": [tag.model_dump() for tag in await vault.tag_manager.list_tags()]}
+
+    async def execute_merge(root: Path) -> dict[str, Any]:
+        vault = KnowledgeVault(root / "vault", root / "knowledge.db")
+        await vault.initialize()
+        await vault.tag_manager.create_tag(Tag(name="target", color="#123456"))
+        await vault.tag_manager.create_tag(Tag(name="source", description="old"))
+        await vault.add_item(
+            item_from_spec(
+                {
+                    "id": str(fixed_uuid(511)),
+                    "title": "Tagged",
+                    "content": "tagged content",
+                    "tags": ["source", "target"],
+                }
+            )
+        )
+        merged = await vault.tag_manager.merge_tags("source", "target")
+        after_merge = await vault.tag_manager.list_tags()
+        deleted = await vault.tag_manager.delete_tag("target")
+        after_delete = await vault.tag_manager.list_tags()
+        row = await vault.database.get_item_row(fixed_uuid(511))
+        return {
+            "merged": merged.model_dump(),
+            "after_merge": [tag.model_dump() for tag in after_merge],
+            "deleted": deleted,
+            "after_delete": [tag.model_dump() for tag in after_delete],
+            "item_tags_json": row["tags_json"] if row else None,
+        }
+
+    async def execute_unregistered(root: Path) -> dict[str, Any]:
+        vault = KnowledgeVault(root / "vault", root / "knowledge.db")
+        await vault.initialize()
+        await vault.add_item(
+            item_from_spec(
+                {
+                    "id": str(fixed_uuid(512)),
+                    "title": "Sem cadastro",
+                    "content": "tag em uso",
+                    "tags": ["implicit"],
+                }
+            )
+        )
+        return {"tags": [tag.model_dump() for tag in await vault.tag_manager.list_tags()]}
+
+    cases = [
+        ("create-list", execute_create, "identical"),
+        ("merge-delete", execute_merge, "diverges:KB-7"),
+        ("unregistered-in-use", execute_unregistered, "diverges:KB-8"),
+    ]
+    inputs = {
+        "create-list": {"tags": [{"name": "rust", "color": "#ce422b", "description": "Rust language"}, {"name": "research"}]},
+        "merge-delete": {"source": "source", "target": "target", "item_id": str(fixed_uuid(511))},
+        "unregistered-in-use": {"item_id": str(fixed_uuid(512)), "tags": ["implicit"]},
+    }
+    for name, function, expectation in cases:
+        with tempfile.TemporaryDirectory(prefix="chieko-golden-tags-") as root:
+            output = asyncio.run(function(Path(root)))
+        input_path = OUT / "tags" / f"{name}.input.json"
+        expected_path = OUT / "tags" / f"{name}.expected.json"
+        write_input(input_path, inputs[name])
+        write_expected(expected_path, output, is_json=True)
+        manifest.append(
+            {
+                "area": "tags",
+                "case": name,
+                "input": str(input_path.relative_to(OUT)),
+                "expected": str(expected_path.relative_to(OUT)),
+                "expect": expectation,
+            }
+        )
+
+
+def make_session_cases(manifest: list[dict[str, Any]]) -> None:
+    import aiosqlite
+    from chieko_core.models import Source, Tag
+    from chieko_research_engine.session import ResearchSessionManager
+
+    session_id = str(fixed_uuid(1))
+
+    async def execute_mutations(root: Path) -> dict[str, Any]:
+        reset_determinism()
+        manager = ResearchSessionManager(root / "research.db")
+        await manager.initialize()
+        session = await manager.create_session(
+            "Sessão de paridade", "descrição", [Tag(name="rust")]
+        )
+        source = Source(
+            id=fixed_uuid(522),
+            title="Fonte fixa",
+            url="https://example.test/source",
+            accessed_at=FIXED_NOW,
+        )
+        added_source = await manager.add_source(session.id, source)
+        added_note = await manager.add_note(session.id, "Nota fixa")
+        completed = await manager.complete_session(session.id)
+        listed = await manager.list_sessions()
+        return {
+            "created": session_json(session),
+            "add_source": session_json(added_source),
+            "add_note": session_json(added_note),
+            "complete": session_json(completed),
+            "list": [session_json(item) for item in listed],
+        }
+
+    async def execute_missing_update(root: Path) -> dict[str, Any]:
+        manager = ResearchSessionManager(root / "research.db")
+        await manager.initialize()
+        from chieko_core.models import ResearchSession
+
+        missing = ResearchSession(
+            id=fixed_uuid(523),
+            title="Upsert silencioso",
+            created_at=FIXED_NOW,
+            updated_at=FIXED_NOW,
+        )
+        updated = await manager.update_session(missing)
+        return {"updated": session_json(updated), "list": [session_json(item) for item in await manager.list_sessions()]}
+
+    async def execute_invalid_status(root: Path) -> dict[str, Any]:
+        manager = ResearchSessionManager(root / "research.db")
+        await manager.initialize()
+        from chieko_core.models import ResearchSession
+
+        session = ResearchSession(id=fixed_uuid(524), title="Status ruim", created_at=FIXED_NOW, updated_at=FIXED_NOW)
+        await manager.update_session(session)
+        async with aiosqlite.connect(root / "research.db") as db:
+            await db.execute("UPDATE research_sessions SET status = 'unknown' WHERE id = ?", (str(session.id),))
+            await db.commit()
+        try:
+            await manager.list_sessions()
+        except Exception as exc:
+            return {"error": error_value(exc)}
+        return {"error": None}
+
+    cases = [
+        ("mutations", execute_mutations, "identical", {"session_id": session_id}),
+        ("update-missing", execute_missing_update, "diverges:RE-5", {"session_id": str(fixed_uuid(523))}),
+        ("invalid-status", execute_invalid_status, "diverges:RE-4", {"session_id": str(fixed_uuid(524)), "status": "unknown"}),
+    ]
+    for name, function, expectation, input_value in cases:
+        with tempfile.TemporaryDirectory(prefix="chieko-golden-sessions-") as root:
+            output = asyncio.run(function(Path(root)))
+        input_path = OUT / "sessions" / f"{name}.input.json"
+        expected_path = OUT / "sessions" / f"{name}.expected.json"
+        write_input(input_path, input_value)
+        write_expected(expected_path, output, is_json=True)
+        manifest.append(
+            {
+                "area": "sessions",
+                "case": name,
+                "input": str(input_path.relative_to(OUT)),
+                "expected": str(expected_path.relative_to(OUT)),
+                "expect": expectation,
+            }
+        )
+
+
+def cli_result(result: Any, args: list[str]) -> dict[str, Any]:
+    return {"args": args, "exit_code": result.exit_code, "output": result.output}
+
+
+def make_cli_cases(manifest: list[dict[str, Any]]) -> None:
+    from click.testing import CliRunner
+    from chieko_cli.main import cli
+
+    def execute(root: Path, calls: list[list[str]], reset: bool = True) -> dict[str, Any]:
+        if reset:
+            reset_determinism()
+        env = {
+            "CHIEKO_VAULT_PATH": str(root / "vault"),
+            "CHIEKO_DB_PATH": str(root / "chieko.db"),
+        }
+        runner = CliRunner()
+        results = []
+        for args in calls:
+            result = runner.invoke(cli, args, env=env)
+            results.append(cli_result(result, args))
+        return {"calls": results}
+
+    long_title = "[bold]" + ("Título " * 20) + "[/bold]"
+    cases = [
+        (
+            "knowledge-basic",
+            [["knowledge", "add", "Nota", "Rust content", "--tags", "rust", "-t", "systems"], ["knowledge", "search", "missing"], ["knowledge", "list"]],
+            "identical",
+        ),
+        (
+            "research-basic",
+            [["research", "new", "Sessão", "--description", "Descrição"], ["research", "report", str(fixed_uuid(1))]],
+            "identical",
+        ),
+        ("research-list", [["research", "list"]], "identical"),
+        ("rich-markup", [["knowledge", "add", "[bold]literal[/bold]", "corpo"]], "diverges:CLI-1"),
+        (
+            "report-wrap",
+            [["research", "new", long_title], ["research", "report", str(fixed_uuid(1))]],
+            "diverges:CLI-2",
+        ),
+        ("missing-session", [["research", "report", str(fixed_uuid(599))]], "diverges:CLI-3"),
+    ]
+    for name, calls, expectation in cases:
+        with tempfile.TemporaryDirectory(prefix="chieko-golden-cli-") as root:
+            output = execute(Path(root), calls)
+        input_path = OUT / "cli" / f"{name}.input.json"
+        expected_path = OUT / "cli" / f"{name}.expected.json"
+        write_input(input_path, {"calls": calls})
+        write_expected(expected_path, output, is_json=True)
+        manifest.append(
+            {
+                "area": "cli",
+                "case": name,
+                "input": str(input_path.relative_to(OUT)),
+                "expected": str(expected_path.relative_to(OUT)),
+                "expect": expectation,
+            }
+        )
+
+
+def response_value(response: Any) -> Any:
+    try:
+        return response.json()
+    except ValueError:
+        return response.text
+
+
+def make_web_cases(manifest: list[dict[str, Any]]) -> None:
+    from fastapi.testclient import TestClient
+
+    normal_calls = [
+        {"method": "GET", "path": "/health"},
+        {"method": "POST", "path": "/knowledge", "json": {"title": "Rust", "content": "conteúdo", "summary": "resumo", "tags": ["rust"]}},
+        {"method": "GET", "path": "/knowledge"},
+        {"method": "GET", "path": "/knowledge/search?q=conte%C3%BAdo"},
+        {"method": "GET", "path": f"/knowledge/{fixed_uuid(701)}"},
+        {"method": "DELETE", "path": f"/knowledge/{fixed_uuid(701)}"},
+    ]
+
+    def execute_normal(root: Path) -> dict[str, Any]:
+        os.environ["CHIEKO_VAULT_PATH"] = str(root / "vault")
+        os.environ["CHIEKO_DB_PATH"] = str(root / "chieko.db")
+        from chieko_web.app import create_app
+
+        app = create_app()
+        outputs = []
+        with TestClient(app) as client:
+            actual_id = None
+            for call in normal_calls:
+                path = call["path"]
+                if actual_id is not None:
+                    path = path.replace(str(fixed_uuid(701)), actual_id)
+                response = client.request(call["method"], path, json=call.get("json"))
+                value = response_value(response)
+                if call["method"] == "POST":
+                    actual_id = value.get("id")
+                outputs.append({"method": call["method"], "path": call["path"], "status": response.status_code, "json": value})
+        return {"calls": outputs}
+
+    def execute_hostile(root: Path) -> dict[str, Any]:
+        os.environ["CHIEKO_VAULT_PATH"] = str(root / "vault")
+        os.environ["CHIEKO_DB_PATH"] = str(root / "chieko.db")
+        from chieko_web.app import create_app
+
+        app = create_app()
+        with TestClient(app, raise_server_exceptions=False) as client:
+            results = []
+            for query in ["C++", "foo-bar", '"aberta', "AND"]:
+                response = client.get("/knowledge/search", params={"q": query})
+                results.append({"query": query, "status": response.status_code, "json": response_value(response)})
+        return {"calls": results}
+
+    def execute_validation(root: Path) -> dict[str, Any]:
+        os.environ["CHIEKO_VAULT_PATH"] = str(root / "vault")
+        os.environ["CHIEKO_DB_PATH"] = str(root / "chieko.db")
+        from chieko_web.app import create_app
+
+        app = create_app()
+        paths = ["/knowledge?limit=0", "/knowledge?limit=101", "/knowledge?offset=-1", "/knowledge/search?q=x&limit=0", "/knowledge/not-a-uuid"]
+        with TestClient(app, raise_server_exceptions=False) as client:
+            results = []
+            for path in paths:
+                response = client.get(path)
+                results.append({"path": path, "status": response.status_code, "json": response_value(response)})
+        return {"calls": results}
+
+    cases = [
+        ("six-routes", execute_normal, {"calls": normal_calls}, "identical"),
+        ("hostile-search", execute_hostile, {"queries": ["C++", "foo-bar", '"aberta', "AND"]}, "diverges:WEB-3"),
+        ("validation", execute_validation, {"paths": ["/knowledge?limit=0", "/knowledge?limit=101", "/knowledge?offset=-1", "/knowledge/search?q=x&limit=0", "/knowledge/not-a-uuid"]}, "diverges:WEB-4"),
+    ]
+    for name, function, input_value, expectation in cases:
+        with tempfile.TemporaryDirectory(prefix="chieko-golden-web-") as root:
+            output = function(Path(root))
+        input_path = OUT / "web" / f"{name}.input.json"
+        expected_path = OUT / "web" / f"{name}.expected.json"
+        write_input(input_path, input_value)
+        write_expected(expected_path, output, is_json=True)
+        manifest.append(
+            {
+                "area": "web",
                 "case": name,
                 "input": str(input_path.relative_to(OUT)),
                 "expected": str(expected_path.relative_to(OUT)),
@@ -658,6 +1065,109 @@ def make_mcp_cases(manifest: list[dict[str, Any]]) -> None:
             web_thread.join(timeout=2)
 
 
+def python_tool_list(server: Any) -> list[dict[str, Any]]:
+    result = asyncio.run(server._golden_list_tools())
+    dumped = model_dump(result)
+    return [
+        {
+            "name": tool["name"],
+            "description": tool["description"],
+            "inputSchema": tool["input_schema"],
+        }
+        for tool in dumped
+    ]
+
+
+def make_tools_list_cases(manifest: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    install_mcp_decorator_shim()
+    modules = {
+        "knowledge": importlib.import_module("chieko_knowledge_server.server"),
+        "research": importlib.import_module("chieko_research_server.server"),
+        "web-search": importlib.import_module("chieko_web_search_server.server"),
+        "filesystem": importlib.import_module("chieko_filesystem_server.server"),
+        "obsidian": importlib.import_module("chieko_obsidian_server.server"),
+    }
+    lists: dict[str, list[dict[str, Any]]] = {}
+    for name, module in modules.items():
+        server = module.create_server() if name != "filesystem" else module.create_server(Path(tempfile.mkdtemp(prefix="chieko-golden-tools-")))
+        lists[name] = python_tool_list(server)
+        input_path = OUT / "tools-list" / f"{name}.input.json"
+        expected_path = OUT / "tools-list" / f"{name}.expected.json"
+        write_input(input_path, {"server": name})
+        write_expected(expected_path, lists[name], is_json=True)
+        manifest.append(
+            {
+                "area": "tools-list",
+                "case": name,
+                "input": str(input_path.relative_to(OUT)),
+                "expected": str(expected_path.relative_to(OUT)),
+                "expect": "identical",
+            }
+        )
+    return lists
+
+
+def make_stdio_cases(
+    manifest: list[dict[str, Any]], tools_lists: dict[str, list[dict[str, Any]]]
+) -> None:
+    """Record the Python tool call used by the real Rust stdio smoke tests."""
+
+    install_mcp_decorator_shim()
+    modules = {
+        "knowledge": importlib.import_module("chieko_knowledge_server.server"),
+        "research": importlib.import_module("chieko_research_server.server"),
+        "web-search": importlib.import_module("chieko_web_search_server.server"),
+        "filesystem": importlib.import_module("chieko_filesystem_server.server"),
+        "obsidian": importlib.import_module("chieko_obsidian_server.server"),
+    }
+    binaries = {
+        "knowledge": ("chieko-knowledge-server", "list_knowledge", {}),
+        "research": ("chieko-research-server", "list_research_sessions", {}),
+        "web-search": ("chieko-web-search-server", "fetch_page", {"url": "not-a-url"}),
+        "filesystem": ("chieko-filesystem-server", "list_files", {}),
+        "obsidian": ("chieko-obsidian-server", "list_vault_notes", {}),
+    }
+    with tempfile.TemporaryDirectory(prefix="chieko-golden-stdio-") as root:
+        root_path = Path(root)
+        for name, module in modules.items():
+                reset_determinism()
+                server_root = root_path / name
+                server_root.mkdir(parents=True, exist_ok=True)
+                os.environ["CHIEKO_VAULT_PATH"] = str(server_root / "vault")
+                os.environ["CHIEKO_DB_PATH"] = str(server_root / "chieko.db")
+                (server_root / "vault").mkdir(parents=True, exist_ok=True)
+                if name == "filesystem":
+                    server = module.create_server(server_root / "vault")
+                else:
+                    server = module.create_server()
+                _, call_name, arguments = binaries[name]
+                runtime_arguments = json.loads(json.dumps(arguments))
+                output = asyncio.run(call_server(server, [{"name": call_name, "arguments": runtime_arguments}]))[0]
+                output = replace_text(output, {str(server_root): "<VAULT>"})
+                input_value = {
+                    "initialize": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "golden", "version": "1"},
+                    },
+                    "tools_call": {"name": call_name, "arguments": arguments},
+                }
+                expected = {"tools": tools_lists[name], "call": output}
+                input_path = OUT / "stdio" / f"{name}.input.json"
+                expected_path = OUT / "stdio" / f"{name}.expected.json"
+                write_input(input_path, input_value)
+                write_expected(expected_path, expected, is_json=True)
+                manifest.append(
+                    {
+                        "area": "stdio",
+                        "case": name,
+                        "input": str(input_path.relative_to(OUT)),
+                        "expected": str(expected_path.relative_to(OUT)),
+                        "expect": "diverges:RE-7" if name == "web-search" else "identical",
+                    }
+                )
+
+
 def read_existing_date(manifest_path: Path) -> str:
     if manifest_path.exists():
         try:
@@ -678,7 +1188,14 @@ def main() -> None:
     make_citation_cases(manifest)
     make_markdown_cases(manifest)
     make_extract_cases(manifest)
+    make_search_cases(manifest)
+    make_tag_cases(manifest)
+    make_session_cases(manifest)
+    make_cli_cases(manifest)
+    make_web_cases(manifest)
     make_mcp_cases(manifest)
+    tools_lists = make_tools_list_cases(manifest)
+    make_stdio_cases(manifest, tools_lists)
 
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"],

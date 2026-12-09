@@ -1,52 +1,25 @@
-# Divergências inesperadas
+# Divergências descobertas pelos testes de paridade
 
-Estas diferenças foram descobertas pelos testes de paridade. Elas não foram inventadas como saída
-esperada; os testes correspondentes permanecem `#[ignore]` até uma decisão explícita de contrato.
+Registro histórico. FINDING-3 está aberto; FINDING-1/2 foram resolvidos como decisões de formato.
 
-## FINDING-1 — Markdown com fontes
+## FINDING-1 — fontes no Markdown → RESOLVIDO como **FMT-2**
+O Rust grava `id`, `source_type` e `accessed_at` em cada entrada de `sources` (o Python grava só
+`title`/`url`). **Decisão (2026-12-09): aceitar o formato aditivo.** O Python ignora os campos a mais
+(verificado lendo um arquivo escrito pelo Rust com o `MarkdownStorage` legado).
 
-- Caso: `markdown/with-summary-tags-sources`.
-- Esperado Python: `tests/golden/markdown/with-summary-tags-sources.expected.json` contém somente
-  `title`/`url` em cada entrada de `sources` e usa o layout/quoting do `python-frontmatter`.
-- Obtido Rust: `chieko-store::markdown::render` inclui `id`, `source_type` e `accessed_at` em cada
-  fonte, além do layout determinístico do backend Rust.
-- Hipótese: a implementação Rust deliberadamente adotou um formato aditivo para fontes, mas a lista
-  de mudanças não possui um ID específico para esta diferença de bytes. Confirmar se o contrato de
-  armazenamento deve permanecer byte a byte ou aceitar o formato aditivo antes de remover o ignore.
+## FINDING-2 — frontmatter mínimo → RESOLVIDO como **FMT-1**
+Aspas duplas, UUID/datas sempre entre aspas e `\n` final no Rust; aspas simples e UUID sem aspas no
+Python. **Decisão (2026-12-09): aceitar.** A diferença é só de bytes; o conjunto de campos e os
+valores lidos são iguais, e as aspas extras evitam que `yes`/`2025-01-01` sejam reinterpretados por
+YAML.
 
-## FINDING-2 — Markdown mínimo
+Os dois casos agora são testados por **equivalência semântica**
+(`crates/parity-tests/tests/golden.rs::assert_markdown_equivalent`), não por bytes. No manifest eles
+aparecem como `diverges:FMT-1` e `diverges:FMT-1,FMT-2`. Detalhes em
+`docs/rust-migration/CHANGELOG-vs-python.md`.
 
-- Caso: `markdown/without-summary-tags-sources`.
-- Esperado Python:
-
-  ```text
-  ---
-  created_at: '2025-03-09T14:05:59+00:00'
-  id: 00000000-0000-4000-8000-000000000301
-  sources: []
-  tags: []
-  title: Nota mínima
-  updated_at: '2025-03-09T14:05:59+00:00'
-  ---
-
-  Corpo sem metadados opcionais.
-  ```
-
-- Obtido Rust:
-
-  ```text
-  ---
-  created_at: "2025-03-09T14:05:59+00:00"
-  id: "00000000-0000-4000-8000-000000000301"
-  sources: []
-  tags: []
-  title: Nota mínima
-  updated_at: "2025-03-09T14:05:59+00:00"
-  ---
-
-  Corpo sem metadados opcionais.
-  ```
-
-- Hipótese: `kit-frontmatter` segue a decisão Rust de quoting conservador e sempre acrescenta
-  newline final, enquanto `python-frontmatter` serializa o UUID como escalar YAML e não acrescenta
-  newline ao corpo retornado. A diferença é de bytes, não de campos lidos.
+## FINDING-3 — tabelas CLI usam renderizadores diferentes — ABERTO
+Para `knowledge list` com um item e `research list` vazio, o legado usa Rich (bordas `━`/`┃`, título
+centralizado ou mensagem amarela) e o Rust usa `comfy-table`/tabela vazia (bordas `─`/`│`). O
+conteúdo e o código de saída são equivalentes, mas a saída não é byte a byte. O teste exato está ignorado como
+`#[ignore = "FINDING-3"]`; os testes ativos verificam os comandos, o código e o conteúdo essencial.

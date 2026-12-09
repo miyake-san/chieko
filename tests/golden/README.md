@@ -21,6 +21,13 @@ duas execuções não dependam do sistema de arquivos local. As chamadas MCP sã
 handlers Python reais; um shim em memória registra os decorators antigos, pois o lock atual instala
 `mcp==2.0.0`, cuja API de decorators não existe mais. O shim não altera `.legacy-python/`.
 
+Além do corpus inicial, há casos reais para FTS hostil/normal (`search/`), CRUD de tags (`tags/`),
+mutações de sessões (`sessions/`), os comandos Click (`cli/`), as seis rotas FastAPI e validações
+(`web/`), o snapshot de `tools/list` dos cinco servidores (`tools-list/`) e o handshake legacy
+`initialize` → `tools/list` → `tools/call` dos binários Rust (`stdio/`). O caso stdio do servidor
+web-search usa uma URL inválida determinística; ele verifica que a chamada chega ao binário e devolve
+erro MCP, sem depender de rede.
+
 Verifique a reprodutibilidade com:
 
 ```bash
@@ -38,6 +45,15 @@ export CARGO_TARGET_DIR=target-golden
 cargo test -p parity-tests
 cargo fmt -p parity-tests
 cargo clippy -p parity-tests --all-targets -- -D warnings
+```
+
+Para executar também os cinco binários MCP reais antes dos testes, compile-os no mesmo target isolado
+e informe o diretório ao teste:
+
+```bash
+export CARGO_TARGET_DIR=target-golden2
+cargo build -p chieko-mcp-knowledge -p chieko-mcp-research -p chieko-mcp-web-search -p chieko-mcp-filesystem -p chieko-mcp-obsidian
+CHIEKO_GOLDEN_TARGET_DIR=target-golden2 cargo test -p parity-tests
 ```
 
 Casos `identical` comparam a representação Rust com a saída Python. Casos `diverges:<ID>` afirmam o

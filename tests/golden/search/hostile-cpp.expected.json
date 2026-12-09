@@ -1,0 +1,7 @@
+{
+  "error": {
+    "error": "fts5: syntax error near \"+\"",
+    "error_type": "OperationalError"
+  },
+  "query": "C++"
+}

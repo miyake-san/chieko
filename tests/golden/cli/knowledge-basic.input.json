@@ -1,0 +1,23 @@
+{
+  "calls": [
+    [
+      "knowledge",
+      "add",
+      "Nota",
+      "Rust content",
+      "--tags",
+      "rust",
+      "-t",
+      "systems"
+    ],
+    [
+      "knowledge",
+      "search",
+      "missing"
+    ],
+    [
+      "knowledge",
+      "list"
+    ]
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "calls": [
+    [
+      "knowledge",
+      "add",
+      "[bold]literal[/bold]",
+      "corpo"
+    ]
+  ]
+}

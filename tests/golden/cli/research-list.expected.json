@@ -1,0 +1,12 @@
+{
+  "calls": [
+    {
+      "args": [
+        "research",
+        "list"
+      ],
+      "exit_code": 0,
+      "output": "No research sessions found.\n"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+[
+  {
+    "description": "Create a new research session to organize your research.",
+    "inputSchema": {
+      "properties": {
+        "description": {
+          "description": "Session description",
+          "type": "string"
+        },
+        "title": {
+          "description": "Session title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "name": "create_research_session"
+  },
+  {
+    "description": "List all research sessions.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_research_sessions"
+  },
+  {
+    "description": "Add a note to a research session.",
+    "inputSchema": {
+      "properties": {
+        "note": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "note"
+      ],
+      "type": "object"
+    },
+    "name": "add_research_note"
+  },
+  {
+    "description": "Fetch a URL and add it as a source to a research session.",
+    "inputSchema": {
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "collect_source"
+  },
+  {
+    "description": "Generate a Markdown research report for a session.",
+    "inputSchema": {
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "name": "generate_research_report"
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "calls": [
+    {
+      "json": "Internal Server Error",
+      "query": "C++",
+      "status": 500
+    },
+    {
+      "json": "Internal Server Error",
+      "query": "foo-bar",
+      "status": 500
+    },
+    {
+      "json": "Internal Server Error",
+      "query": "\"aberta",
+      "status": 500
+    },
+    {
+      "json": "Internal Server Error",
+      "query": "AND",
+      "status": 500
+    }
+  ]
+}

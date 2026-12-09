@@ -1,0 +1,29 @@
+{
+  "call": {
+    "name": "fetch_page",
+    "output": [
+      {
+        "text": "{\"error\": \"Request URL is missing an 'http://' or 'https://' protocol.\"}",
+        "type": "text"
+      }
+    ]
+  },
+  "tools": [
+    {
+      "description": "Fetch the content of a web page and return its text, title, and metadata.",
+      "inputSchema": {
+        "properties": {
+          "url": {
+            "description": "The URL to fetch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "name": "fetch_page"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "paths": [
+    "/knowledge?limit=0",
+    "/knowledge?limit=101",
+    "/knowledge?offset=-1",
+    "/knowledge/search?q=x&limit=0",
+    "/knowledge/not-a-uuid"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "calls": [
+    {
+      "args": [
+        "research",
+        "new",
+        "[bold]Título Título Título Título Título Título Título Título Título Título Título Título Título Título Título Título Título Título Título Título [/bold]"
+      ],
+      "exit_code": 0,
+      "output": "✓ Session 'Título Título Título Título Título Título Título Título Título Título\nTítulo Título Título Título Título Título Título Título Título Título ' created\n  ID: 00000000-0000-4000-8000-000000000001\n"
+    },
+    {
+      "args": [
+        "research",
+        "report",
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "exit_code": 0,
+      "output": "# Research Report: Título Título Título Título Título Título Título Título \nTítulo Título Título Título Título Título Título Título Título Título Título \nTítulo \n\n> Generated: 2025-03-09 14:05 UTC\n> Status: Active\n\n\n---\n*Session ID: 00000000-0000-4000-8000-000000000001*\n"
+    }
+  ]
+}

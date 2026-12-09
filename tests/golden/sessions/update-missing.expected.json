@@ -1,0 +1,30 @@
+{
+  "list": [
+    {
+      "created_at": "2025-03-09T14:05:59Z",
+      "description": null,
+      "id": "00000000-0000-4000-8000-000000000523",
+      "knowledge_items": [],
+      "metadata": {},
+      "notes": "",
+      "sources": [],
+      "status": "active",
+      "tags": [],
+      "title": "Upsert silencioso",
+      "updated_at": "2025-03-09T14:05:59Z"
+    }
+  ],
+  "updated": {
+    "created_at": "2025-03-09T14:05:59Z",
+    "description": null,
+    "id": "00000000-0000-4000-8000-000000000523",
+    "knowledge_items": [],
+    "metadata": {},
+    "notes": "",
+    "sources": [],
+    "status": "active",
+    "tags": [],
+    "title": "Upsert silencioso",
+    "updated_at": "2025-03-09T14:05:59Z"
+  }
+}

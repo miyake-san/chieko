@@ -1,0 +1,44 @@
+{
+  "calls": [
+    {
+      "json": [],
+      "path": "/knowledge?limit=0",
+      "status": 200
+    },
+    {
+      "json": [],
+      "path": "/knowledge?limit=101",
+      "status": 200
+    },
+    {
+      "json": [],
+      "path": "/knowledge?offset=-1",
+      "status": 200
+    },
+    {
+      "json": [],
+      "path": "/knowledge/search?q=x&limit=0",
+      "status": 200
+    },
+    {
+      "json": {
+        "detail": [
+          {
+            "ctx": {
+              "error": "invalid character: found `n` at 1"
+            },
+            "input": "not-a-uuid",
+            "loc": [
+              "path",
+              "item_id"
+            ],
+            "msg": "Input should be a valid UUID, invalid character: found `n` at 1",
+            "type": "uuid_parsing"
+          }
+        ]
+      },
+      "path": "/knowledge/not-a-uuid",
+      "status": 422
+    }
+  ]
+}

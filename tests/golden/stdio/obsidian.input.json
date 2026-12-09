@@ -1,0 +1,14 @@
+{
+  "initialize": {
+    "capabilities": {},
+    "clientInfo": {
+      "name": "golden",
+      "version": "1"
+    },
+    "protocolVersion": "2024-11-05"
+  },
+  "tools_call": {
+    "arguments": {},
+    "name": "list_vault_notes"
+  }
+}

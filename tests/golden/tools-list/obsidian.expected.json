@@ -1,0 +1,75 @@
+[
+  {
+    "description": "List all Markdown notes in the Obsidian vault.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_vault_notes"
+  },
+  {
+    "description": "Read a note from the Obsidian vault by filename.",
+    "inputSchema": {
+      "properties": {
+        "filename": {
+          "description": "Filename (e.g. 'My Note.md')",
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "type": "object"
+    },
+    "name": "read_vault_note"
+  },
+  {
+    "description": "Write or update a note in the Obsidian vault. Supports YAML frontmatter and wikilinks.",
+    "inputSchema": {
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "content": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "content"
+      ],
+      "type": "object"
+    },
+    "name": "write_vault_note"
+  },
+  {
+    "description": "Search for notes in the vault by keyword.",
+    "inputSchema": {
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "search_vault"
+  }
+]
