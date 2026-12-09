@@ -1,9 +1,29 @@
-//! Transporte HTTP compartilhado pelos adapters: validação de endpoint, auth, limites, erros e SSE.
+//! Transporte HTTP compartilhado pelos adapters: validação de endpoint, guarda SSRF, auth, limites,
+//! erros e SSE.
+//!
+//! ## Guarda SSRF (ADR-013 / ADR-014 R6)
+//!
+//! - A faixa de IPs proibidos é a mesma do `kit-web-fetch` ([`kit_web_fetch::is_forbidden_ip`]):
+//!   loopback, RFC 1918, link-local/metadata (`169.254.169.254`), CGNAT, ULA, IPv4 embutido em IPv6…
+//! - Host literal (IP) é checado em [`validate_base_url`]; nome de domínio é checado **na resolução
+//!   DNS** por um resolvedor próprio instalado no `reqwest` (DNS pinning: conecta exatamente aos
+//!   endereços filtrados; não há segunda resolução).
+//! - Loopback (`127.0.0.0/8`, `::1`, `localhost`) só com opt-in explícito
+//!   ([`EndpointPolicy::allow_loopback`]); um domínio público que resolve para loopback continua
+//!   bloqueado mesmo com o opt-in (rebinding).
+//! - Rede privada só para hosts listados em [`EndpointPolicy::allow_private_hosts`].
+//! - Proxies de ambiente são ignorados (`no_proxy`): um proxy resolveria o nome por nós e esconderia
+//!   o IP real da guarda. Proxy corporativo, portanto, não é suportado (pendência declarada).
+//! - Redirects nunca são seguidos.
 
 use std::fmt;
-use std::net::IpAddr;
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
+use kit_web_fetch::is_forbidden_ip;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, Response, redirect};
 use serde_json::Value;
@@ -27,16 +47,52 @@ pub enum AuthScheme {
     None,
 }
 
-/// Quais endpoints são aceitos.
+/// Quais endpoints são aceitos (ver a seção "Guarda SSRF" do módulo).
 ///
-/// HTTPS é sempre aceito; HTTP só para loopback ou hosts listados. Isto NÃO substitui a proteção SSRF
-/// por DNS/IP privado da ADR-013 (pendente): hosts HTTPS que resolvem para rede privada passam.
+/// Padrão (fechado): só HTTPS, só hosts cujo IP é público, sem loopback.
 #[derive(Debug, Clone, Default)]
 pub struct EndpointPolicy {
-    /// Hosts onde HTTP (sem TLS) é permitido além de loopback.
+    /// Hosts onde HTTP (sem TLS) é permitido além de loopback. Não libera IP privado por si só.
     pub allow_http_hosts: Vec<String>,
     /// Se `Some`, só estes hosts são aceitos.
     pub allowed_hosts: Option<Vec<String>>,
+    /// Opt-in: aceita `base_url` em loopback (`127.0.0.0/8`, `::1`, `localhost`, `*.localhost`),
+    /// com ou sem TLS. Servidores locais (Ollama, LM Studio, NIM local) e testes.
+    pub allow_loopback: bool,
+    /// Hosts (nome ou IP literal, comparação sem caixa) autorizados a usar qualquer endereço,
+    /// inclusive rede privada/link-local (ex.: NIM self-hosted em `gpu.lan`). Opt-in explícito.
+    pub allow_private_hosts: Vec<String>,
+}
+
+impl EndpointPolicy {
+    /// Política padrão + loopback liberado (servidores locais e testes).
+    pub fn loopback() -> Self {
+        Self {
+            allow_loopback: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Quais IPs a resolução DNS do host da `base_url` pode devolver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Só IPs públicos (`!is_forbidden_ip`).
+    Public,
+    /// Só loopback (host `localhost` com opt-in).
+    Loopback,
+    /// Qualquer IP (host em `allow_private_hosts`).
+    Any,
+}
+
+impl Reach {
+    fn permits(self, ip: IpAddr) -> bool {
+        match self {
+            Self::Public => !is_forbidden_ip(ip),
+            Self::Loopback => ip.to_canonical().is_loopback(),
+            Self::Any => true,
+        }
+    }
 }
 
 /// Configuração HTTP de um adapter.
@@ -101,15 +157,25 @@ impl fmt::Debug for HttpConfig {
 fn is_loopback(host: &Host<&str>) -> bool {
     match host {
         Host::Domain(d) => {
-            d.eq_ignore_ascii_case("localhost") || d.to_ascii_lowercase().ends_with(".localhost")
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d == "localhost" || d.ends_with(".localhost")
         }
         Host::Ipv4(ip) => IpAddr::V4(*ip).is_loopback(),
-        Host::Ipv6(ip) => IpAddr::V6(*ip).is_loopback(),
+        Host::Ipv6(ip) => IpAddr::V6(*ip).to_canonical().is_loopback(),
     }
 }
 
 /// Valida uma URL base contra a política. Nunca ecoa a URL nos erros (pode ter credenciais coladas).
+///
+/// Hosts literais (IP) são julgados aqui; nomes de domínio são julgados de novo na resolução DNS.
 pub fn validate_base_url(raw: &str, policy: &EndpointPolicy) -> Result<Url, ProviderError> {
+    check_endpoint(raw, policy).map(|(url, _)| url)
+}
+
+pub(crate) fn check_endpoint(
+    raw: &str,
+    policy: &EndpointPolicy,
+) -> Result<(Url, Reach), ProviderError> {
     let url = Url::parse(raw).map_err(|_| ProviderError::Config("base_url inválida".into()))?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(ProviderError::Config(
@@ -125,22 +191,47 @@ pub fn validate_base_url(raw: &str, policy: &EndpointPolicy) -> Result<Url, Prov
         .host()
         .ok_or_else(|| ProviderError::Config("base_url sem host".into()))?;
     let host_str = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    // `url` devolve IPv6 entre colchetes em `host_str`; a lista pode ter as duas formas.
+    let bare = host_str.trim_start_matches('[').trim_end_matches(']');
+    let listed = |list: &[String]| {
+        list.iter().any(|h| {
+            let h = h.trim_start_matches('[').trim_end_matches(']');
+            h.eq_ignore_ascii_case(bare)
+        })
+    };
     if let Some(allowed) = &policy.allowed_hosts
-        && !allowed.iter().any(|h| h.eq_ignore_ascii_case(&host_str))
+        && !listed(allowed)
     {
         return Err(ProviderError::Config("host fora da allowlist".into()));
     }
-    match url.scheme() {
-        "https" => Ok(url),
-        "http"
-            if is_loopback(&host)
-                || policy
-                    .allow_http_hosts
-                    .iter()
-                    .any(|h| h.eq_ignore_ascii_case(&host_str)) =>
-        {
-            Ok(url)
+    let loopback = is_loopback(&host);
+    let reach = if listed(&policy.allow_private_hosts) {
+        Reach::Any
+    } else if loopback {
+        if !policy.allow_loopback {
+            return Err(ProviderError::Blocked(
+                "base_url em loopback exige opt-in (EndpointPolicy::allow_loopback)".into(),
+            ));
         }
+        Reach::Loopback
+    } else {
+        let literal = match host {
+            Host::Ipv4(ip) => Some(IpAddr::V4(ip)),
+            Host::Ipv6(ip) => Some(IpAddr::V6(ip)),
+            Host::Domain(_) => None,
+        };
+        if literal.is_some_and(is_forbidden_ip) {
+            return Err(ProviderError::Blocked(
+                "base_url aponta para endereço privado/reservado; libere o host em \
+                 EndpointPolicy::allow_private_hosts"
+                    .into(),
+            ));
+        }
+        Reach::Public
+    };
+    match url.scheme() {
+        "https" => Ok((url, reach)),
+        "http" if loopback || listed(&policy.allow_http_hosts) => Ok((url, reach)),
         "http" => Err(ProviderError::Config(
             "HTTP sem TLS só é permitido para loopback ou hosts liberados".into(),
         )),
@@ -148,6 +239,84 @@ pub fn validate_base_url(raw: &str, policy: &EndpointPolicy) -> Result<Url, Prov
             "esquema de base_url não suportado".into(),
         )),
     }
+}
+
+/// Consulta DNS (ponto de injeção para testes de rebinding sem rede).
+pub(crate) trait Lookup: Clone + Send + Sync + 'static {
+    /// Todos os endereços de `host`.
+    fn lookup(&self, host: String)
+    -> impl Future<Output = std::io::Result<Vec<SocketAddr>>> + Send;
+}
+
+/// `getaddrinfo` do sistema via `tokio::net::lookup_host`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SystemLookup;
+
+impl Lookup for SystemLookup {
+    async fn lookup(&self, host: String) -> std::io::Result<Vec<SocketAddr>> {
+        Ok(tokio::net::lookup_host((host.as_str(), 0)).await?.collect())
+    }
+}
+
+/// Erro do resolvedor quando nenhum endereço é permitido (reconhecido por `downcast`).
+#[derive(Debug)]
+struct BlockedAddress(String);
+
+impl fmt::Display for BlockedAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} resolve apenas para endereços não permitidos pela política",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for BlockedAddress {}
+
+/// Resolvedor que descarta IPs fora do [`Reach`] do host configurado (fail-closed).
+#[derive(Debug, Clone)]
+struct GuardedResolver<L> {
+    lookup: L,
+    reach: Reach,
+}
+
+impl<L: Lookup> Resolve for GuardedResolver<L> {
+    fn resolve(&self, name: Name) -> Resolving {
+        let lookup = self.lookup.clone();
+        let reach = self.reach;
+        Box::pin(async move {
+            let host = name.as_str().to_owned();
+            let kept: Vec<SocketAddr> = lookup
+                .lookup(host.clone())
+                .await?
+                .into_iter()
+                .filter(|a| reach.permits(a.ip()))
+                .collect();
+            if kept.is_empty() {
+                return Err(
+                    Box::new(BlockedAddress(host)) as Box<dyn std::error::Error + Send + Sync>
+                );
+            }
+            let addrs: Addrs = Box::new(kept.into_iter());
+            Ok(addrs)
+        })
+    }
+}
+
+/// Mensagem do erro com a cadeia de causas; `Blocked` se a causa for a guarda SSRF.
+fn classify_reqwest(e: &reqwest::Error) -> Result<String, String> {
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        if let Some(blocked) = cause.downcast_ref::<BlockedAddress>() {
+            return Err(blocked.to_string());
+        }
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    Ok(text)
 }
 
 fn header_pair(
@@ -188,7 +357,15 @@ const MESSAGE_LIMIT: usize = 500;
 
 impl Transport {
     pub(crate) fn new(config: &HttpConfig) -> Result<Self, ProviderError> {
-        let url = validate_base_url(&config.base_url, &config.policy)?;
+        Self::with_lookup(config, SystemLookup)
+    }
+
+    /// Igual a [`Transport::new`], com a consulta DNS injetada (testes de rebinding).
+    pub(crate) fn with_lookup<L: Lookup>(
+        config: &HttpConfig,
+        lookup: L,
+    ) -> Result<Self, ProviderError> {
+        let (url, reach) = check_endpoint(&config.base_url, &config.policy)?;
         let mut headers = HeaderMap::new();
         let mut secrets = Vec::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -215,6 +392,10 @@ impl Transport {
         let client = Client::builder()
             .redirect(redirect::Policy::none())
             .connect_timeout(config.connect_timeout)
+            // Proxy resolveria o nome por nós e esconderia o IP real da guarda; também evita que
+            // um proxy de sandbox intercepte loopback (HTTP 400 "Direct IP access is not allowed").
+            .no_proxy()
+            .dns_resolver(Arc::new(GuardedResolver { lookup, reach }))
             .build()
             .map_err(|e| ProviderError::Config(format!("cliente HTTP: {}", e.without_url())))?;
         Ok(Self {
@@ -236,11 +417,27 @@ impl Transport {
         redact_text(text, &self.secret_refs())
     }
 
+    /// Header público (não-segredo, não redigido), inserido só se o chamador não definiu o mesmo nome
+    /// em `extra_headers`. Ex.: `anthropic-version`.
+    pub(crate) fn with_default_header(
+        mut self,
+        name: &str,
+        value: &str,
+    ) -> Result<Self, ProviderError> {
+        let (n, v) = header_pair(name, value, false)?;
+        if !self.headers.contains_key(&n) {
+            self.headers.insert(n, v);
+        }
+        Ok(self)
+    }
+
     fn map_error(&self, e: reqwest::Error) -> ProviderError {
         if e.is_timeout() {
-            ProviderError::Timeout("requisição".into())
-        } else {
-            ProviderError::Transport(self.redact(&e.without_url().to_string()))
+            return ProviderError::Timeout("requisição".into());
+        }
+        match classify_reqwest(&e.without_url()) {
+            Ok(text) => ProviderError::Transport(self.redact(&text)),
+            Err(blocked) => ProviderError::Blocked(self.redact(&blocked)),
         }
     }
 
@@ -296,6 +493,15 @@ impl Transport {
         mut response: Response,
     ) -> Result<(Value, Option<String>), ProviderError> {
         let request_id = request_id(&response);
+        // Falha cedo se o servidor já declara um corpo grande demais (e confere durante a leitura).
+        if response
+            .content_length()
+            .is_some_and(|len| len > self.max_body_bytes as u64)
+        {
+            return Err(ProviderError::Protocol(
+                "corpo da resposta excede o limite".into(),
+            ));
+        }
         let bytes = tokio::time::timeout(
             self.request_timeout,
             self.read_limited(&mut response, self.max_body_bytes, false),
@@ -438,28 +644,240 @@ pub(crate) trait SseDecoder: Send + 'static {
 mod tests {
     use super::*;
 
+    use std::sync::Mutex;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
     #[test]
     fn endpoint_rules() {
         let p = EndpointPolicy::default();
         assert!(validate_base_url("https://api.openai.com/v1", &p).is_ok());
-        assert!(validate_base_url("http://127.0.0.1:8080/v1", &p).is_ok());
-        assert!(validate_base_url("http://localhost:1234/v1", &p).is_ok());
-        assert!(validate_base_url("http://[::1]:1/v1", &p).is_ok());
         assert!(validate_base_url("http://example.com/v1", &p).is_err());
         assert!(validate_base_url("ftp://example.com", &p).is_err());
         assert!(validate_base_url("https://user:pw@example.com", &p).is_err());
         assert!(validate_base_url("https://example.com/v1?key=abc", &p).is_err());
         let open = EndpointPolicy {
             allow_http_hosts: vec!["gpu.lan".into()],
-            allowed_hosts: None,
+            ..EndpointPolicy::default()
         };
         assert!(validate_base_url("http://gpu.lan:8000/v1", &open).is_ok());
         let strict = EndpointPolicy {
-            allow_http_hosts: vec![],
             allowed_hosts: Some(vec!["api.x.ai".into()]),
+            ..EndpointPolicy::default()
         };
         assert!(validate_base_url("https://api.openai.com/v1", &strict).is_err());
         assert!(validate_base_url("https://api.x.ai/v1", &strict).is_ok());
+    }
+
+    #[test]
+    fn loopback_requires_explicit_opt_in() {
+        let closed = EndpointPolicy::default();
+        let local = EndpointPolicy::loopback();
+        for url in [
+            "http://127.0.0.1:8080/v1",
+            "http://127.9.9.9/v1",
+            "http://localhost:1234/v1",
+            "http://LOCALHOST./v1",
+            "http://api.localhost/v1",
+            "http://[::1]:1/v1",
+            "https://[::ffff:127.0.0.1]/v1",
+        ] {
+            assert!(
+                matches!(
+                    validate_base_url(url, &closed),
+                    Err(ProviderError::Blocked(_))
+                ),
+                "{url} deveria exigir opt-in"
+            );
+            assert!(validate_base_url(url, &local).is_ok(), "{url} com opt-in");
+        }
+    }
+
+    #[test]
+    fn private_link_local_and_metadata_literals_are_blocked_even_with_loopback_opt_in() {
+        let local = EndpointPolicy {
+            allow_http_hosts: vec!["10.0.0.5".into(), "169.254.169.254".into()],
+            ..EndpointPolicy::loopback()
+        };
+        for url in [
+            "https://10.0.0.5/v1",
+            "http://10.0.0.5/v1",
+            "https://192.168.1.10/v1",
+            "https://172.16.0.1/v1",
+            "http://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/v1",
+            "https://[fd00::1]/v1",
+            "https://[fe80::1]/v1",
+            "https://[::ffff:10.0.0.5]/v1",
+            "https://0.0.0.0/v1",
+            "https://2130706433/v1", // 127.0.0.1 em decimal é loopback: passa só por opt-in
+        ] {
+            let r = validate_base_url(url, &local);
+            if url.contains("2130706433") {
+                assert!(r.is_ok(), "{url} = 127.0.0.1 com opt-in de loopback");
+                assert!(matches!(
+                    validate_base_url(url, &EndpointPolicy::default()),
+                    Err(ProviderError::Blocked(_))
+                ));
+            } else {
+                assert!(
+                    matches!(r, Err(ProviderError::Blocked(_))),
+                    "{url} deveria ser bloqueado: {r:?}"
+                );
+            }
+        }
+        let lan = EndpointPolicy {
+            allow_private_hosts: vec!["10.0.0.5".into(), "[fd00::1]".into()],
+            allow_http_hosts: vec!["10.0.0.5".into()],
+            ..EndpointPolicy::default()
+        };
+        assert!(validate_base_url("http://10.0.0.5:8000/v1", &lan).is_ok());
+        assert!(validate_base_url("https://[fd00::1]/v1", &lan).is_ok());
+        assert!(validate_base_url("https://10.0.0.6/v1", &lan).is_err());
+    }
+
+    #[test]
+    fn reach_filters_addresses() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert!(Reach::Public.permits(ip("8.8.8.8")));
+        for s in ["127.0.0.1", "10.1.1.1", "169.254.169.254", "::1", "fd00::1"] {
+            assert!(!Reach::Public.permits(ip(s)), "{s}");
+        }
+        assert!(Reach::Loopback.permits(ip("127.0.0.1")));
+        assert!(Reach::Loopback.permits(ip("::ffff:127.0.0.1")));
+        assert!(!Reach::Loopback.permits(ip("10.0.0.1")));
+        assert!(!Reach::Loopback.permits(ip("8.8.8.8")));
+        assert!(Reach::Any.permits(ip("10.0.0.1")));
+    }
+
+    /// DNS falso: todo nome resolve para `addr`, e conta as consultas.
+    #[derive(Clone)]
+    struct FakeDns {
+        addr: IpAddr,
+        calls: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Lookup for FakeDns {
+        fn lookup(
+            &self,
+            host: String,
+        ) -> impl Future<Output = std::io::Result<Vec<SocketAddr>>> + Send {
+            self.calls.lock().unwrap().push(host);
+            let addr = self.addr;
+            async move { Ok(vec![SocketAddr::new(addr, 0)]) }
+        }
+    }
+
+    /// Servidor HTTP mínimo em `127.0.0.1` que responde `{}` uma vez por conexão.
+    async fn tiny_server() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let _ = sock.read(&mut buf).await;
+                    let _ = sock
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                        .await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        port
+    }
+
+    fn fake(addr: &str) -> (FakeDns, Arc<Mutex<Vec<String>>>) {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        (
+            FakeDns {
+                addr: addr.parse().unwrap(),
+                calls: Arc::clone(&calls),
+            },
+            calls,
+        )
+    }
+
+    #[tokio::test]
+    async fn literal_loopback_with_opt_in_reaches_local_server() {
+        let port = tiny_server().await;
+        let mut cfg = HttpConfig::new(format!("http://127.0.0.1:{port}"), None, AuthScheme::None);
+        cfg.policy = EndpointPolicy::loopback();
+        let t = Transport::new(&cfg).unwrap();
+        let resp = t.post("/x", &serde_json::json!({})).await.unwrap();
+        let (v, _) = t.read_json(resp).await.unwrap();
+        assert_eq!(v, serde_json::json!({}));
+    }
+
+    #[tokio::test]
+    async fn public_name_resolving_to_private_or_metadata_is_blocked_at_dns() {
+        for target in ["10.0.0.7", "169.254.169.254", "127.0.0.1", "::1", "fd00::5"] {
+            let (dns, calls) = fake(target);
+            let mut cfg = HttpConfig::new("http://llm.example:9/v1", None, AuthScheme::None);
+            // HTTP liberado para o host, loopback liberado: ainda assim o IP resolvido é barrado.
+            cfg.policy = EndpointPolicy {
+                allow_http_hosts: vec!["llm.example".into()],
+                ..EndpointPolicy::loopback()
+            };
+            let t = Transport::with_lookup(&cfg, dns).unwrap();
+            let err = t.post("/chat", &serde_json::json!({})).await.unwrap_err();
+            assert!(
+                matches!(&err, ProviderError::Blocked(m) if m.contains("llm.example")),
+                "{target}: {err:?}"
+            );
+            assert!(!err.is_retryable());
+            assert_eq!(calls.lock().unwrap().as_slice(), ["llm.example"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn localhost_name_with_opt_in_only_accepts_loopback_addresses() {
+        let port = tiny_server().await;
+        let mut cfg = HttpConfig::new(format!("http://localhost:{port}"), None, AuthScheme::None);
+        cfg.policy = EndpointPolicy::loopback();
+        // `localhost` "envenenado" apontando para rede privada: bloqueado.
+        let (dns, _) = fake("10.0.0.7");
+        let t = Transport::with_lookup(&cfg, dns).unwrap();
+        assert!(matches!(
+            t.post("/x", &serde_json::json!({})).await,
+            Err(ProviderError::Blocked(_))
+        ));
+        // `localhost` → 127.0.0.1: conecta no servidor local.
+        let (dns, _) = fake("127.0.0.1");
+        let t = Transport::with_lookup(&cfg, dns).unwrap();
+        assert!(t.post("/x", &serde_json::json!({})).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn private_host_opt_in_allows_any_address() {
+        let port = tiny_server().await;
+        let mut cfg = HttpConfig::new(format!("http://gpu.lan:{port}"), None, AuthScheme::None);
+        cfg.policy = EndpointPolicy {
+            allow_http_hosts: vec!["gpu.lan".into()],
+            allow_private_hosts: vec!["gpu.lan".into()],
+            ..EndpointPolicy::default()
+        };
+        // o servidor de teste está em loopback; "rede privada liberada" o alcança
+        let (dns, _) = fake("127.0.0.1");
+        let t = Transport::with_lookup(&cfg, dns).unwrap();
+        assert!(t.post("/x", &serde_json::json!({})).await.is_ok());
+    }
+
+    #[test]
+    fn default_header_does_not_override_caller_header_and_is_not_redacted() {
+        let mut cfg = HttpConfig::new("https://a.example/v1", None, AuthScheme::None);
+        cfg.extra_headers
+            .push(("anthropic-version".into(), "2099-01-01".into()));
+        let t = Transport::new(&cfg)
+            .unwrap()
+            .with_default_header("anthropic-version", "2026-10-21")
+            .unwrap()
+            .with_default_header("x-extra", "v")
+            .unwrap();
+        assert_eq!(t.headers["anthropic-version"], "2099-01-01");
+        assert_eq!(t.headers["x-extra"], "v");
+        assert!(!t.headers["x-extra"].is_sensitive());
     }
 
     #[test]

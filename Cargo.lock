@@ -1468,6 +1468,7 @@ dependencies = [
 name = "kit-llm"
 version = "0.1.0"
 dependencies = [
+ "kit-web-fetch",
  "reqwest",
  "serde",
  "serde_json",

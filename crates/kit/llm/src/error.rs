@@ -45,6 +45,10 @@ pub enum ProviderError {
         /// Mensagem redigida.
         message: String,
     },
+    /// Destino recusado pela guarda SSRF (IP privado/loopback/link-local/metadata sem opt-in).
+    /// Não é retryável: repetir dá o mesmo resultado.
+    #[error("destino bloqueado: {0}")]
+    Blocked(String),
     /// Falha de rede/TLS/desconexão.
     #[error("falha de transporte: {0}")]
     Transport(String),

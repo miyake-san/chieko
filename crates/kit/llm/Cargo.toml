@@ -1,14 +1,16 @@
 [package]
 name = "kit-llm"
-description = "Contrato agnóstico de provider LLM (tipos serde, capabilities por modelo, SSE incremental) com adapters OpenAI-wire e Gemini sobre reqwest/tokio."
+description = "Contrato agnóstico de provider LLM (tipos serde, capabilities por modelo, SSE incremental) com adapters OpenAI-wire, Gemini e Anthropic sobre reqwest/tokio, com guarda SSRF."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["llm", "openai", "gemini", "sse", "agents"]
+keywords = ["llm", "openai", "gemini", "anthropic", "sse"]
 categories = ["api-bindings", "web-programming::http-client"]
 
 [dependencies]
+# Reutiliza a mesma tabela de faixas proibidas da ADR-013 (`is_forbidden_ip`); sem cópia divergente.
+kit-web-fetch = { path = "../web-fetch" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

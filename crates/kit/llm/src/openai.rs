@@ -31,6 +31,46 @@ pub enum OpenAiApi {
     Responses,
 }
 
+/// Provedores hospedados com preset de `base_url` (todos com `Authorization: Bearer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenAiPreset {
+    /// `https://api.openai.com/v1`.
+    OpenAi,
+    /// `https://openrouter.ai/api/v1`.
+    OpenRouter,
+    /// `https://integrate.api.nvidia.com/v1` (NIM hospedado; self-hosted usa `new`).
+    NvidiaNim,
+    /// `https://api.x.ai/v1`.
+    Xai,
+}
+
+impl OpenAiPreset {
+    /// Id de provider usado na tabela de capabilities.
+    pub fn provider_id(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::OpenRouter => "openrouter",
+            Self::NvidiaNim => "nvidia-nim",
+            Self::Xai => "xai",
+        }
+    }
+
+    /// URL base oficial.
+    pub fn base_url(self) -> &'static str {
+        match self {
+            Self::OpenAi => "https://api.openai.com/v1",
+            Self::OpenRouter => "https://openrouter.ai/api/v1",
+            Self::NvidiaNim => "https://integrate.api.nvidia.com/v1",
+            Self::Xai => "https://api.x.ai/v1",
+        }
+    }
+
+    /// Configuração HTTP do preset (padrões de timeout/limite de [`HttpConfig::new`]).
+    pub fn config(self, api_key: Secret) -> HttpConfig {
+        HttpConfig::new(self.base_url(), Some(api_key), AuthScheme::Bearer)
+    }
+}
+
 /// Adapter OpenAI-wire.
 #[derive(Debug, Clone)]
 pub struct OpenAiWireAdapter {
@@ -57,17 +97,18 @@ impl OpenAiWireAdapter {
         })
     }
 
+    /// Adapter de um preset: mesma `base_url`/auth/headers de [`OpenAiPreset::config`].
+    pub fn from_preset(
+        preset: OpenAiPreset,
+        api_key: Secret,
+        api: OpenAiApi,
+    ) -> Result<Self, ProviderError> {
+        Self::new(preset.provider_id(), api, &preset.config(api_key))
+    }
+
     /// `https://api.openai.com/v1`.
     pub fn openai(api_key: Secret, api: OpenAiApi) -> Result<Self, ProviderError> {
-        Self::new(
-            "openai",
-            api,
-            &HttpConfig::new(
-                "https://api.openai.com/v1",
-                Some(api_key),
-                AuthScheme::Bearer,
-            ),
-        )
+        Self::from_preset(OpenAiPreset::OpenAi, api_key, api)
     }
 
     /// `https://openrouter.ai/api/v1`. Headers de atribuição (`HTTP-Referer`, `X-Title`) são opcionais.
@@ -76,35 +117,19 @@ impl OpenAiWireAdapter {
         api: OpenAiApi,
         attribution: Vec<(String, String)>,
     ) -> Result<Self, ProviderError> {
-        let mut config = HttpConfig::new(
-            "https://openrouter.ai/api/v1",
-            Some(api_key),
-            AuthScheme::Bearer,
-        );
+        let mut config = OpenAiPreset::OpenRouter.config(api_key);
         config.extra_headers = attribution;
-        Self::new("openrouter", api, &config)
+        Self::new(OpenAiPreset::OpenRouter.provider_id(), api, &config)
     }
 
     /// NVIDIA NIM hospedado (`https://integrate.api.nvidia.com/v1`), Chat Completions.
     pub fn nvidia_nim(api_key: Secret) -> Result<Self, ProviderError> {
-        Self::new(
-            "nvidia-nim",
-            OpenAiApi::ChatCompletions,
-            &HttpConfig::new(
-                "https://integrate.api.nvidia.com/v1",
-                Some(api_key),
-                AuthScheme::Bearer,
-            ),
-        )
+        Self::from_preset(OpenAiPreset::NvidiaNim, api_key, OpenAiApi::ChatCompletions)
     }
 
     /// xAI texto (`https://api.x.ai/v1`). Voz (`/v1/tts`, `/v1/stt`) não é coberta.
     pub fn xai(api_key: Secret, api: OpenAiApi) -> Result<Self, ProviderError> {
-        Self::new(
-            "xai",
-            api,
-            &HttpConfig::new("https://api.x.ai/v1", Some(api_key), AuthScheme::Bearer),
-        )
+        Self::from_preset(OpenAiPreset::Xai, api_key, api)
     }
 
     /// Define as capabilities por modelo. Sem isto tudo é `Unknown` e tools/JSON ficam bloqueados.

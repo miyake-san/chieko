@@ -3,9 +3,11 @@
 //!
 //! Auth por header `x-goog-api-key` (nunca na URL).
 //!
-//! **Não verificado contra a documentação primária**: os formatos de Interactions (corpo de entrada,
-//! `steps`, eventos `interaction.*`/`step.*`) vêm de resumos de busca da documentação (ver relatório);
-//! por isso Interactions recusa `OutputFormat` ≠ `Text` e `tool_choice` ≠ `Auto` (use `extra` se precisar).
+//! Interactions conferido em 2026-12-09 na referência oficial (`ai.google.dev/api/interactions-api`
+//! → `aistudio.google.com/api-reference/interactions-api`), parcialmente por resumo: ver
+//! [`interactions_body`] e `kit-llm-report.md` para o que continua não verificado.
+//! Eventos documentados: `interaction.created`, `interaction.status_update`, `step.start`,
+//! `step.delta`, `step.stop`, `interaction.completed`, `error`, e `event: done` / `data: [DONE]`.
 //! Os eventos são reconhecidos pelo campo `type` do JSON de `data:`, com `event:` como reserva.
 
 use serde_json::{Map, Value, json};
@@ -465,22 +467,61 @@ impl SseDecoder for GenerateContentDecoder {
 
 // ───────────────────────── Interactions ─────────────────────────
 
+fn interaction_content(part: &ContentPart) -> Option<Value> {
+    match part {
+        ContentPart::Text { text } => Some(json!({"type": "text", "text": text})),
+        ContentPart::Image { mime, source } | ContentPart::Audio { mime, source } => {
+            let kind = if matches!(part, ContentPart::Image { .. }) {
+                "image"
+            } else {
+                "audio"
+            };
+            Some(match source {
+                MediaSource::Base64 { data } => {
+                    json!({"type": kind, "mime_type": mime, "data": data})
+                }
+                MediaSource::Uri { uri } => json!({"type": kind, "mime_type": mime, "uri": uri}),
+            })
+        }
+        ContentPart::ToolCall { .. } | ContentPart::ToolResult { .. } => None,
+    }
+}
+
+/// Corpo de `POST /interactions` (conferido em `aistudio.google.com/api-reference/interactions-api`,
+/// 2026-12-09):
+///
+/// - `input`: `string` | `Content[]` | `Step[]`. Só turnos de usuário → string (um texto) ou
+///   `Content[]`. Histórico com respostas/tools → `Step[]` com `model_output`, `function_call`
+///   (`id`/`name`/`arguments`) e `function_result` (`call_id`/`name`/`result: Content[]`/`is_error`).
+///   **Não verificado**: o nome do tipo do step de usuário (usamos `"user_input"`, pois a referência
+///   só cita `UserInputStep`). Prefira `previous_interaction_id` (via `extra`) em tool loops.
+/// - `system_instruction` string; `generation_config.max_output_tokens`; `generation_config.tool_choice`
+///   (`auto`/`any`/`none`); `response_format` no topo (`{type:"text", mime_type, schema}`).
+///   **Não verificado**: `temperature`/`top_p` dentro de `generation_config` (ausentes do trecho lido).
 pub(crate) fn interactions_body(
     request: &LlmRequest,
     streaming: bool,
 ) -> Result<Value, ProviderError> {
-    if request.output_format != OutputFormat::Text {
-        return Err(ProviderError::Unsupported(
-            "formato de saída estruturado em Interactions não verificado; use `extra`".into(),
-        ));
-    }
-    if matches!(&request.tool_choice, Some(c) if *c != ToolChoice::Auto) {
-        return Err(ProviderError::Unsupported(
-            "tool_choice ≠ auto em Interactions não verificado; use `extra`".into(),
-        ));
-    }
+    let tool_choice = match &request.tool_choice {
+        None => None,
+        Some(ToolChoice::Auto) => Some("auto"),
+        Some(ToolChoice::None) => Some("none"),
+        Some(ToolChoice::Required) => Some("any"),
+        Some(ToolChoice::Tool { .. }) => {
+            return Err(ProviderError::Unsupported(
+                "tool_choice com ferramenta específica (allowed_tools) em Interactions não \
+                 verificado; use `extra`"
+                    .into(),
+            ));
+        }
+    };
+    let only_user = request.messages.iter().all(|m| {
+        matches!(m.role, Role::System | Role::Developer | Role::User)
+            && m.content.iter().all(|p| interaction_content(p).is_some())
+    });
     let mut system = Vec::new();
-    let mut turns = Vec::new();
+    let mut user_content = Vec::new();
+    let mut steps = Vec::new();
     for m in &request.messages {
         if matches!(m.role, Role::System | Role::Developer) {
             for part in &m.content {
@@ -495,70 +536,79 @@ pub(crate) fn interactions_body(
             }
             continue;
         }
-        let role = if m.role == Role::Assistant {
-            "model"
+        if only_user {
+            user_content.extend(m.content.iter().filter_map(interaction_content));
+            continue;
+        }
+        let step_type = if m.role == Role::Assistant {
+            "model_output"
         } else {
-            "user"
+            "user_input"
         };
         let mut content = Vec::new();
+        let flush = |content: &mut Vec<Value>, steps: &mut Vec<Value>| {
+            if !content.is_empty() {
+                steps.push(json!({"type": step_type, "content": std::mem::take(content)}));
+            }
+        };
         for part in &m.content {
             match part {
-                ContentPart::Text { text } => content.push(json!({"type": "text", "text": text})),
-                ContentPart::Image { mime, source } | ContentPart::Audio { mime, source } => {
-                    let kind = if matches!(part, ContentPart::Image { .. }) {
-                        "image"
-                    } else {
-                        "audio"
-                    };
-                    content.push(match source {
-                        MediaSource::Base64 { data } => {
-                            json!({"type": kind, "mime_type": mime, "data": data})
-                        }
-                        MediaSource::Uri { uri } => {
-                            json!({"type": kind, "mime_type": mime, "uri": uri})
-                        }
-                    });
-                }
                 ContentPart::ToolCall {
                     id,
                     name,
                     arguments,
                 } => {
-                    if !content.is_empty() {
-                        turns.push(json!({"role": role, "content": std::mem::take(&mut content)}));
-                    }
-                    turns.push(json!({"type": "function_call", "id": id, "name": name, "arguments": arguments}));
+                    flush(&mut content, &mut steps);
+                    steps.push(json!({"type": "function_call", "id": id, "name": name, "arguments": arguments}));
                 }
                 ContentPart::ToolResult {
                     id,
                     name,
                     content: result,
-                    ..
+                    is_error,
                 } => {
-                    if !content.is_empty() {
-                        turns.push(json!({"role": role, "content": std::mem::take(&mut content)}));
+                    flush(&mut content, &mut steps);
+                    let mut step = json!({"type": "function_result", "call_id": id,
+                        "result": [{"type": "text", "text": result}]});
+                    if let Some(name) = name {
+                        step["name"] = json!(name);
                     }
-                    turns.push(json!({"type": "function_result", "call_id": id, "name": name, "result": result}));
+                    if *is_error {
+                        step["is_error"] = json!(true);
+                    }
+                    steps.push(step);
                 }
+                other => content.extend(interaction_content(other)),
             }
         }
-        if !content.is_empty() {
-            turns.push(json!({"role": role, "content": content}));
-        }
+        flush(&mut content, &mut steps);
     }
-    let single_text = match turns.as_slice() {
-        [turn] if turn["role"] == "user" => match turn["content"].as_array().map(Vec::as_slice) {
-            Some([only]) if only["type"] == "text" => only["text"].as_str().map(str::to_owned),
-            _ => None,
-        },
-        _ => None,
+    let input = if only_user {
+        match user_content.as_slice() {
+            [only] if only["type"] == "text" => only["text"].clone(),
+            _ => Value::Array(user_content),
+        }
+    } else {
+        Value::Array(steps)
     };
     let mut body = Map::new();
     body.insert("model".into(), json!(request.model.as_str()));
-    body.insert(
-        "input".into(),
-        single_text.map_or_else(|| Value::Array(turns), Value::String),
-    );
+    body.insert("input".into(), input);
+    match &request.output_format {
+        OutputFormat::Text => {}
+        OutputFormat::Json => {
+            body.insert(
+                "response_format".into(),
+                json!({"type": "text", "mime_type": "application/json"}),
+            );
+        }
+        OutputFormat::JsonSchema { schema, .. } => {
+            body.insert(
+                "response_format".into(),
+                json!({"type": "text", "mime_type": "application/json", "schema": schema}),
+            );
+        }
+    }
     if !system.is_empty() {
         body.insert("system_instruction".into(), json!(system.join("\n")));
     }
@@ -579,6 +629,9 @@ pub(crate) fn interactions_body(
     }
     if let Some(m) = request.max_output_tokens {
         gcfg.insert("max_output_tokens".into(), json!(m));
+    }
+    if let Some(choice) = tool_choice {
+        gcfg.insert("tool_choice".into(), json!(choice));
     }
     if !gcfg.is_empty() {
         body.insert("generation_config".into(), Value::Object(gcfg));
@@ -729,7 +782,13 @@ impl SseDecoder for InteractionsDecoder {
             "step.start" | "step.stop" => Vec::new(),
             "step.delta" => {
                 let delta = data.get("delta").unwrap_or(&Value::Null);
-                if let Some(args) = get_str(delta, &["arguments_delta"]) {
+                // Documentado: `{"type":"arguments_delta","arguments":"<pedaço de JSON>"}`.
+                // Reserva: chave `arguments_delta` (formato que este adapter assumia antes).
+                let args = match get_str(delta, &["type"]) {
+                    Some("arguments_delta") => get_str(delta, &["arguments"]),
+                    _ => get_str(delta, &["arguments_delta"]),
+                };
+                if let Some(args) = args {
                     self.saw_tool = true;
                     vec![LlmEvent::ToolCallDelta {
                         index,
@@ -744,12 +803,15 @@ impl SseDecoder for InteractionsDecoder {
                             .map(|t| LlmEvent::TextDelta { text: t.to_owned() })
                             .into_iter()
                             .collect(),
-                        Some("thought_summary" | "thought") => get_str(delta, &["text"])
+                        Some("thought_summary" | "thought") => get_str(delta, &["content"])
                             .or_else(|| get_str(delta, &["content", "text"]))
+                            .or_else(|| get_str(delta, &["text"]))
                             .filter(|t| !t.is_empty())
                             .map(|t| LlmEvent::ReasoningDelta { text: t.to_owned() })
                             .into_iter()
                             .collect(),
+                        // Assinatura opaca do raciocínio: nunca exposta.
+                        Some("thought_signature") => Vec::new(),
                         _ => vec![LlmEvent::Other {
                             name: Some(kind),
                             data: sanitize_value(&data),
@@ -860,18 +922,84 @@ mod tests {
     }
 
     #[test]
-    fn interactions_single_text_is_plain_string_and_structured_output_refused() {
+    fn interactions_single_text_is_plain_string_and_structured_output_is_response_format() {
         let b = interactions_body(&LlmRequest::user("m", "oi"), true).unwrap();
         assert_eq!(b["input"], "oi");
         assert_eq!(b["stream"], true);
         let mut r = LlmRequest::user("m", "oi");
         r.output_format = OutputFormat::Json;
-        assert!(interactions_body(&r, false).is_err());
+        r.tool_choice = Some(ToolChoice::Required);
+        let b = interactions_body(&r, false).unwrap();
+        assert_eq!(
+            b["response_format"],
+            json!({"type":"text","mime_type":"application/json"})
+        );
+        assert_eq!(b["generation_config"]["tool_choice"], "any");
+        r.output_format = OutputFormat::JsonSchema {
+            name: "s".into(),
+            schema: json!({"type":"object"}),
+            strict: true,
+        };
+        let b = interactions_body(&r, false).unwrap();
+        assert_eq!(b["response_format"]["schema"], json!({"type":"object"}));
+        r.tool_choice = Some(ToolChoice::Tool { name: "f".into() });
+        assert!(matches!(
+            interactions_body(&r, false),
+            Err(ProviderError::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn interactions_multimodal_user_turn_is_content_array_and_history_is_steps() {
+        let mut r = LlmRequest::user("m", "o que é isto?");
+        r.messages[0].content.push(ContentPart::Image {
+            mime: "image/png".into(),
+            source: MediaSource::Base64 { data: "AA".into() },
+        });
+        r.messages
+            .insert(0, Message::text(Role::System, "seja breve"));
+        let b = interactions_body(&r, false).unwrap();
+        assert_eq!(b["system_instruction"], "seja breve");
+        assert_eq!(
+            b["input"],
+            json!([{"type":"text","text":"o que é isto?"},{"type":"image","mime_type":"image/png","data":"AA"}])
+        );
+
+        let mut r = LlmRequest::user("m", "clima?");
+        r.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![ContentPart::ToolCall {
+                id: "call_1".into(),
+                name: "w".into(),
+                arguments: json!({"c":"Rio"}),
+            }],
+            name: None,
+        });
+        r.messages.push(Message {
+            role: Role::Tool,
+            content: vec![ContentPart::ToolResult {
+                id: "call_1".into(),
+                name: Some("w".into()),
+                content: "{\"t\":30}".into(),
+                is_error: false,
+            }],
+            name: None,
+        });
+        let b = interactions_body(&r, false).unwrap();
+        assert_eq!(
+            b["input"],
+            json!([
+                {"type":"user_input","content":[{"type":"text","text":"clima?"}]},
+                {"type":"function_call","id":"call_1","name":"w","arguments":{"c":"Rio"}},
+                {"type":"function_result","call_id":"call_1","name":"w","result":[{"type":"text","text":"{\"t\":30}"}]}
+            ])
+        );
     }
 
     #[test]
     fn model_path_is_validated() {
-        let cfg = HttpConfig::new("http://127.0.0.1:1/v1beta", None, AuthScheme::None);
+        let mut cfg = HttpConfig::new("http://127.0.0.1:1/v1beta", None, AuthScheme::None);
+        cfg.policy = crate::http::EndpointPolicy::loopback();
         let a = GeminiAdapter::new("g", GeminiApi::GenerateContent, &cfg).unwrap();
         assert_eq!(
             a.path(&ModelId::new("models/gemini-2.0"), false).unwrap(),

@@ -6,9 +6,9 @@ mod common;
 
 use common::{MockServer, Reply};
 use kit_llm::{
-    AuthScheme, Capabilities, CapabilityTable, ContentPart, FinishReason, HttpConfig, LlmEvent,
-    LlmProvider, LlmRequest, OpenAiApi, OpenAiWireAdapter, OutputFormat, ProviderError, Secret,
-    ToolDefinition,
+    AuthScheme, Capabilities, CapabilityTable, ContentPart, EndpointPolicy, FinishReason,
+    HttpConfig, LlmEvent, LlmProvider, LlmRequest, OpenAiApi, OpenAiWireAdapter, OutputFormat,
+    ProviderError, Secret, ToolDefinition,
 };
 use serde_json::{Value, json};
 
@@ -24,6 +24,7 @@ fn adapter(server: &MockServer, api: OpenAiApi) -> OpenAiWireAdapter {
         .push(("X-Title".into(), "kit-llm-test".into()));
     cfg.request_timeout = std::time::Duration::from_secs(5);
     cfg.idle_timeout = std::time::Duration::from_secs(5);
+    cfg.policy = EndpointPolicy::loopback();
     OpenAiWireAdapter::new("local", api, &cfg)
         .unwrap()
         .with_capabilities(CapabilityTable::new().declare("local", "*", Capabilities::text_agent()))
@@ -153,7 +154,8 @@ async fn chat_stream_tool_call_fragments_are_assembled() {
 #[tokio::test]
 async fn tools_blocked_when_capability_unknown() {
     let server = MockServer::start(vec![Reply::json(200, "{}")]).await;
-    let cfg = HttpConfig::new(format!("{}/v1", server.base_url), None, AuthScheme::None);
+    let mut cfg = HttpConfig::new(format!("{}/v1", server.base_url), None, AuthScheme::None);
+    cfg.policy = EndpointPolicy::loopback();
     let bare = OpenAiWireAdapter::new("local", OpenAiApi::ChatCompletions, &cfg).unwrap();
     let err = bare.complete(tool_request()).await.unwrap_err();
     assert!(matches!(err, ProviderError::Unsupported(_)));

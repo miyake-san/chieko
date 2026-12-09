@@ -24,6 +24,8 @@ pub struct Reply {
     pub headers: Vec<(String, String)>,
     pub chunks: Vec<Vec<u8>>,
     pub pause: Duration,
+    /// Espera antes de escrever o status/headers (simula servidor lento no primeiro byte).
+    pub head_delay: Duration,
 }
 
 impl Reply {
@@ -33,6 +35,7 @@ impl Reply {
             headers: vec![("content-type".into(), "application/json".into())],
             chunks: vec![body.as_bytes().to_vec()],
             pause: Duration::ZERO,
+            head_delay: Duration::ZERO,
         }
     }
 
@@ -43,7 +46,13 @@ impl Reply {
             headers: vec![("content-type".into(), "text/event-stream".into())],
             chunks: chunks.iter().map(|c| c.as_bytes().to_vec()).collect(),
             pause: Duration::from_millis(5),
+            head_delay: Duration::ZERO,
         }
+    }
+
+    pub fn delayed(mut self, d: Duration) -> Self {
+        self.head_delay = d;
+        self
     }
 
     pub fn header(mut self, k: &str, v: &str) -> Self {
@@ -85,6 +94,9 @@ impl MockServer {
                             q[0].clone()
                         }
                     };
+                    if !reply.head_delay.is_zero() {
+                        tokio::time::sleep(reply.head_delay).await;
+                    }
                     let mut head = format!("HTTP/1.1 {} X\r\nconnection: close\r\n", reply.status);
                     for (k, v) in &reply.headers {
                         head.push_str(&format!("{k}: {v}\r\n"));

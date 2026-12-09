@@ -18,7 +18,7 @@ chieko-*   domínio e binários                → dependem do kit, nunca o cont
 | `kit-mcp` | Servidor MCP stdio mínimo (JSON-RPC), *dual-era* (legacy `initialize` até 2025-11-25 + `server/discover`/`_meta.protocolVersion` 2026-07-28), tabela estática de tools, orçamento de tools, modo somente-leitura | `serde_json`, `tokio` |
 | `kit-fsm` | Máquina de estados *sans-IO*: `Machine::reduce`, log de eventos, replay, ids de efeito determinísticos | `sha2` |
 | `kit-fsm-sqlite` | Backend SQLite (WAL) do log de eventos do `kit-fsm`: append concorrente (`BEGIN IMMEDIATE`), replay, `list_runs` | `rusqlite` |
-| `kit-llm` | Contrato agnóstico de provedor LLM (`LlmRequest`/`LlmEvent`/`Capabilities`), parser SSE incremental e adapters `OpenAiWireAdapter` / `GeminiAdapter` | `reqwest`, `tokio` |
+| `kit-llm` | Contrato agnóstico de provedor LLM (`LlmRequest`/`LlmEvent`/`Capabilities`), parser SSE incremental e adapters `OpenAiWireAdapter` (presets OpenAI/OpenRouter/NIM/xAI) / `GeminiAdapter` / `AnthropicAdapter`; guarda SSRF no transporte (IP privado/metadata bloqueado inclusive no DNS; loopback e rede privada só por opt-in em `EndpointPolicy`) | `reqwest`, `tokio`, `kit-web-fetch` (`is_forbidden_ip`) |
 | `kit-router` | Roteador puro e determinístico (`RoutePolicy`, privacidade, orçamento, cooldown, fallback com `backon`) + verificadores e `RubricJudge` estrito | `backon`, `serde` |
 | `kit-memory-export` | Projeção pura do log e exportadores `OKF v0.3`, `SKILL.md` e `Brief` (< 9k chars), escrita atômica por hash e contrato de hooks | `sha2`, `serde_yaml_ng` |
 
