@@ -57,6 +57,21 @@ proprietary or disallowed dependency with open alternatives:
 | [ADR-004](ADR-004-mcp-transport-and-agent-interoperability.md) | MCP Transport, Auth, and Cross-Agent Compatibility | Proposed |
 | [ADR-005](ADR-005-multi-agent-research-writing-orchestration.md) | Multi-Agent Orchestration for the Research-to-Writing Pipeline | Proposed |
 | [ADR-006](ADR-006-source-provenance-and-ingestion.md) | Source Provenance and Knowledge Ingestion Pipeline | Proposed |
+| [ADR-007](ADR-007-rewrite-platform-in-rust.md) | Rewrite the Chieko Platform in Rust (Incremental) — amends ADR-001 R4/C4 | Proposed |
+| [ADR-011](ADR-011-storage-data-contract-markdown-sqlite.md) | Storage Data Contract for the Rust Implementation | Proposed |
+| [ADR-012](ADR-012-binary-topology-and-mcp-transport.md) | Binary Topology and MCP Transport (`kit-mcp` vs `rmcp`) | Proposed |
+| [ADR-013](ADR-013-secure-by-default.md) | Secure-by-Default MCP Servers, Web API and Fetching | Proposed |
+
+> ADR-008..010, 014, 015 (sans-IO FSM, tool-first LLM mode, event log, providers/router/judge,
+> exportable memory) are summarized in `docs/rust-migration/00-iniciar-migracao-rust.md` §3 and are
+> **not yet written**; numbers 008–010 and 014–015 are reserved for them.
+>
+> **Review log — 2026-12-09:** ADR-012's protocol facts (current revision `2026-07-28`, no
+> `initialize`, `server/discover`, `-32022`, dual-era and stdio-probe rules) were re-checked against
+> the primary pages on `modelcontextprotocol.io`, and its `rmcp` claims against the published
+> 3.13.0 crate source; ADR-011/013 claims were checked against the Rust tree and the legacy Python
+> code. What remains unverified is **shipped client behaviour**, and that is marked in the ADRs that
+> depend on it.
 
 ## How these decisions relate
 
@@ -65,8 +80,13 @@ ADR-000  Process: how we decide and record decisions (this index's own methodolo
    |
 ADR-001  Platform topology: modular multi-server MCP platform
    |-- ADR-004  How each server is reached (transport/auth) and by which agent ecosystems
+   |       `-- ADR-012  Binary topology and which MCP implementation speaks stdio; replaces
+   |                    ADR-004's "adopt rmcp" assumption with a measured decision
+   |-- ADR-007  Implementation language/runtime of everything below (Rust, strangler); amends R4/C4
+   |-- ADR-013  Security defaults for every server, the web API and the fetcher (cross-cutting)
    |
 ADR-002  Storage: Markdown-first vault + SQLite (system of record for everything below)
+   |-- ADR-011  The concrete data contract Python and Rust must share during the migration
    |-- ADR-003  Knowledge graph: a view over ADR-002's store, not a new database
    |-- ADR-006  Ingestion policy: what gets written to ADR-002's store, and when it's trusted
    |
@@ -82,9 +102,11 @@ ADR-005  Orchestration: how research/writing workflows call ADR-001's servers an
 - **Superseded by ADR-XXX** — replaced by a later decision; the old record stays as history.
 - **Deprecated** — no longer applicable (e.g., the feature it governed was removed).
 
-All ADR-001 through ADR-006 records in this initial set are `Proposed`: they are architectural
-recommendations for review, not yet implementation commitments. Moving any of them to `Accepted`
-should happen in the pull request that begins implementing it, per ADR-000's migration path.
+All ADR-001 through ADR-013 records are `Proposed`: they are architectural recommendations for
+review, not yet implementation commitments. Moving any of them to `Accepted` should happen in the
+pull request that begins implementing it, per ADR-000's migration path. ADR-007 amends ADR-001 R4/C4,
+and that amendment takes effect **when ADR-007 is Accepted** — until then the older text is still the
+record and the amendment is the proposal.
 
 ## Adding a new ADR
 

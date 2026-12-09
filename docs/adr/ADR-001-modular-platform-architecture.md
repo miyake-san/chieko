@@ -34,6 +34,11 @@ boundary that this ADR must define first.
   optional hosted/multi-user deployment path later.
 - **R4.** Keep implementation language/tooling consistent (Python 3.13+, `uv`) to avoid needless
   polyglot complexity for a v1.
+  > **Amended 2026-12-09 by [ADR-007](ADR-007-rewrite-platform-in-rust.md) (Proposed):** the
+  > implementation language is moving to **Rust** (Cargo workspace, one language). Python survives
+  > only in `.legacy-python/` as a temporary parity oracle and is deleted at the end of the
+  > migration. The intent of R4 — one consistent toolchain — is kept; only the language changes.
+  > This amendment takes effect when ADR-007 is Accepted. C4 below is amended the same way.
 - **R5.** New capabilities (a new MCP server, a new agent) must be addable without modifying
   unrelated modules, reflecting the vision's "modular platform, not just an MCP server" mandate.
 - **R6.** Core knowledge/memory logic must be usable outside any single MCP server process (CLI,
@@ -51,7 +56,8 @@ boundary that this ADR must define first.
   Copilot, Cursor); process-per-server is the natural deployment unit for that transport.
 - **C4.** The Python/`uv` workspace ecosystem supports a monorepo of multiple installable packages
   sharing a lockfile — already implied by the project's proposed `/apps`, `/packages`, `/mcp`
-  layout.
+  layout. *(Amended by ADR-007: from its acceptance onward, the equivalent is a Cargo workspace with
+  `crates/`.)*
 - **C5.** Budget baseline is $0; any option requiring paid infrastructure by default is disqualified
   for the core/local path.
 
