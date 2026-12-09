@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
 
 import frontmatter
 import mcp.server.stdio
 import mcp.types as types
-from mcp.server import Server
-
 from chieko_core.config import ChiekoConfig
+from chieko_core.paths import safe_join
 from chieko_knowledge_base.storage import MarkdownStorage
+from mcp.server import Server
 
 
 def create_server() -> Server:
@@ -97,7 +96,8 @@ def create_server() -> Server:
             ]
 
         elif name == "read_vault_note":
-            path = vault_path / arguments["filename"]
+            # MCP-1: confine to the vault instead of trusting the filename.
+            path = safe_join(vault_path, arguments["filename"])
             if not path.exists():
                 return [
                     types.TextContent(
@@ -118,7 +118,8 @@ def create_server() -> Server:
             ]
 
         elif name == "write_vault_note":
-            path = vault_path / arguments["filename"]
+            # MCP-2: confine writes to the vault (no arbitrary file overwrite).
+            path = safe_join(vault_path, arguments["filename"])
             meta: dict = {}
             if "title" in arguments:
                 meta["title"] = arguments["title"]

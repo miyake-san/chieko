@@ -8,9 +8,9 @@ from pathlib import Path
 
 import mcp.server.stdio
 import mcp.types as types
-from mcp.server import Server
-
 from chieko_core.config import ChiekoConfig
+from chieko_core.paths import safe_join
+from mcp.server import Server
 
 
 def create_server(allowed_root: Path | None = None) -> Server:
@@ -27,13 +27,12 @@ def create_server(allowed_root: Path | None = None) -> Server:
     server = Server("chieko-filesystem-server")
 
     def _safe_path(relative: str) -> Path:
-        """Resolve a relative path under root, rejecting traversal attempts."""
-        resolved = (root / relative).resolve()
-        if not str(resolved).startswith(str(root)):
-            raise PermissionError(
-                f"Path '{relative}' resolves outside allowed root."
-            )
-        return resolved
+        """Resolve a relative path under root, rejecting traversal attempts.
+
+        MCP-3: delegated to the shared ``safe_join`` so containment is decided by
+        path components instead of a string prefix (``/vault`` vs ``/vault-evil``).
+        """
+        return safe_join(root, relative)
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
