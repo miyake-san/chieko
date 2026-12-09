@@ -1,0 +1,27 @@
+[package]
+name = "chieko-spikes"
+description = "Spikes 0.5 (rmcp + stdio) e 0.6 (parser YAML) das ADRs 011/012. Descartável: nunca é dependência de outro crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Todas as dependências de spike ficam AQUI, com versão explícita; nada vai para o
+# `[workspace.dependencies]` da raiz (o spike não decide a dependência do produto).
+[dependencies]
+serde_json = "1"
+serde_yaml_ng = "0.10"
+serde_norway = "0.9"
+saphyr = "0.4"
+rmcp = { version = "3.13", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+kit-mcp = { path = "../kit/mcp" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "process", "time", "sync"] }
+serde = { version = "1", features = ["derive"] }
+kit-frontmatter = { path = "../kit/frontmatter" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

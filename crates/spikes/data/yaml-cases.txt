@@ -1,0 +1,250 @@
+#### basic_python_dump
+created_at: '2025-01-01T00:00:00+00:00'
+id: 550e8400-e29b-41d4-a716-446655440000
+sources:
+- title: A
+  url: http://a.example/x
+summary: Resumo
+tags:
+- rust
+- mcp
+title: Hello
+updated_at: '2025-01-01T00:00:00+00:00'
+#### unquoted_datetime
+created_at: 2025-01-01T00:00:00+00:00
+#### unquoted_date
+d: 2025-01-01
+#### unquoted_datetime_micro_space
+a: 2025-01-01 10:20:30.123456+00:00
+b: 2025-01-01 10:20:30
+#### quoted_dates
+a: "2025-01-01"
+b: '2025-01-01T00:00:00.5+00:00'
+#### uuid_unquoted
+id: 123e4567-e89b-12d3-a456-426614174000
+z: 00000000-0000-0000-0000-000000000000
+e: 1e100000-0000-0000-0000-000000000000
+#### bools_11
+a: yes
+b: no
+c: on
+d: off
+e: y
+f: n
+g: Yes
+h: NO
+i: On
+j: OFF
+k: true
+l: False
+m: TRUE
+#### null_forms
+a: ~
+b: null
+c: Null
+d: NULL
+e:
+f: ""
+g: ''
+h: nULL
+#### number_forms_11_vs_12
+a: 0755
+b: 0o755
+c: 0x1F
+d: 1_000
+e: 1:30
+f: 190:20:30
+g: +12
+h: 1e3
+i: 1.5e3
+j: .5
+k: 1.
+l: 0b101
+m: 010
+n: 1,000
+o: -0
+#### special_floats
+a: .inf
+b: -.inf
+c: .nan
+d: .Inf
+e: .NAN
+f: inf
+g: nan
+h: +.inf
+#### big_numbers
+a: 18446744073709551615
+b: 18446744073709551616
+c: -9223372036854775808
+d: -9223372036854775809
+e: 1e400
+#### tags_scalar
+tags: rust
+#### tags_flow_list
+tags: [a, b, "c d"]
+#### tags_block_list
+tags:
+  - a
+  - b
+#### tags_comma_string
+tags: a, b
+#### tags_empty
+tags:
+tags2: []
+tags3: ~
+#### tags_mixed_types
+tags: [1, yes, 2025-01-01, null, a]
+#### unicode
+title: Ação – 日本語 🚀 naïve
+日本: valor
+"emoji🚀": 1
+esc: "café \U0001F680"
+nbsp: "a b"
+#### multiline_block
+summary: |
+  linha 1
+  linha 2
+
+folded: >
+  a
+  b
+
+  c
+strip: |-
+  x
+keep: |+
+  y
+
+last: end
+#### multiline_flow_scalars
+plain: first
+  second
+  third
+dq: "a
+  b"
+sq: 'a
+  b'
+#### empty_values
+a:
+b: ""
+c: ''
+d: ~
+e: {}
+f: []
+g: " "
+#### dup_keys
+a: 1
+a: 2
+#### nonstring_keys
+1: a
+true: b
+null: c
+2.5: d
+#### complex_key
+? [a, b]
+: value
+ok: 1
+#### anchors_python_dump
+a: &id001
+- x
+- y
+b: *id001
+#### merge_key
+base: &b
+  x: 1
+other:
+  <<: *b
+  y: 2
+#### explicit_tags
+a: !!str 123
+b: !!int "7"
+c: !!float 1
+d: !custom x
+#### inline_comments
+a: A # c
+b: "A # not"
+c: A#B
+d: 'it''s'
+e: x #c
+#### colons_and_urls
+url: https://x.com:8080/a?b=c#d
+time: 12:30:45
+key: a:b
+q: "x: y"
+#### colon_space_error
+title: Foo: bar
+#### dash_alone
+b: -
+#### indicators
+a: -foo
+c: ?x
+d: :x
+e: "@x"
+f: 'x'
+#### reserved_at
+title: @foo
+#### percent_start
+title: %foo
+#### tab_indent
+a:
+	- x
+#### top_level_list
+- a
+- b
+#### top_level_scalar
+just text
+#### only_comment
+# nothing
+#### empty_block
+#### version_like
+a: 1.10
+b: 1.2.3
+c: 2025
+d: 0123
+e: 1.0
+f: "1.10"
+g: 12e
+h: 0x
+i: .
+#### norway_keys
+no: 1
+NO: x
+on: y
+y: z
+n: w
+true: t
+#### obsidian_style
+aliases: [Foo, "Bar Baz"]
+cssclasses: wide
+tags: [a/b, c]
+created: 2025-01-01
+link: "[[Other Note]]"
+rating: 4
+done: false
+#### wikilink_unquoted
+related: [[Other]]
+#### sources_extended
+sources:
+- id: 550e8400-e29b-41d4-a716-446655440000
+  source_type: web
+  title: 'It''s ok'
+  url: https://x.example/a
+  accessed_at: '2025-01-01T00:00:00+00:00'
+#### string_edge
+a: 'null'
+b: "true"
+c: '123'
+d: ' lead'
+e: "tab\there"
+f: "nl\nx"
+#### nul_and_controls
+a: "\x00"
+b: " "
+c: "\x7f"
+#### alias_bomb_6_levels
+a: &a ["x","x","x","x","x","x","x","x","x"]
+b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]
+c: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]
+d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]
+e: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]
+f: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e]

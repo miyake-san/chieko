@@ -1,0 +1,328 @@
+{
+ "alias_bomb_6_levels": {
+  "$leaves": 597870
+ },
+ "anchors_python_dump": {
+  "a": [
+   "x",
+   "y"
+  ],
+  "b": [
+   "x",
+   "y"
+  ]
+ },
+ "basic_python_dump": {
+  "created_at": "2025-01-01T00:00:00+00:00",
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "sources": [
+   {
+    "title": "A",
+    "url": "http://a.example/x"
+   }
+  ],
+  "summary": "Resumo",
+  "tags": [
+   "rust",
+   "mcp"
+  ],
+  "title": "Hello",
+  "updated_at": "2025-01-01T00:00:00+00:00"
+ },
+ "big_numbers": {
+  "a": 18446744073709551615,
+  "b": {
+   "$bigint": "18446744073709551616"
+  },
+  "c": -9223372036854775808,
+  "d": {
+   "$bigint": "-9223372036854775809"
+  },
+  "e": "1e400"
+ },
+ "bools_11": {
+  "a": true,
+  "b": false,
+  "c": true,
+  "d": false,
+  "e": "y",
+  "f": "n",
+  "g": true,
+  "h": false,
+  "i": true,
+  "j": false,
+  "k": true,
+  "l": false,
+  "m": true
+ },
+ "colon_space_error": {
+  "$error": "ScannerError"
+ },
+ "colons_and_urls": {
+  "key": "a:b",
+  "q": "x: y",
+  "time": 45045,
+  "url": "https://x.com:8080/a?b=c#d"
+ },
+ "complex_key": {
+  "$error": "ConstructorError"
+ },
+ "dash_alone": {
+  "$error": "ScannerError"
+ },
+ "dup_keys": {
+  "a": 2
+ },
+ "empty_block": {},
+ "empty_values": {
+  "a": null,
+  "b": "",
+  "c": "",
+  "d": null,
+  "e": {},
+  "f": [],
+  "g": " "
+ },
+ "explicit_tags": {
+  "$error": "ConstructorError"
+ },
+ "indicators": {
+  "a": "-foo",
+  "c": "?x",
+  "d": ":x",
+  "e": "@x",
+  "f": "x"
+ },
+ "inline_comments": {
+  "a": "A",
+  "b": "A # not",
+  "c": "A#B",
+  "d": "it's",
+  "e": "x"
+ },
+ "merge_key": {
+  "base": {
+   "x": 1
+  },
+  "other": {
+   "x": 1,
+   "y": 2
+  }
+ },
+ "multiline_block": {
+  "folded": "a b\nc\n",
+  "keep": "y\n\n",
+  "last": "end",
+  "strip": "x",
+  "summary": "linha 1\nlinha 2\n"
+ },
+ "multiline_flow_scalars": {
+  "dq": "a b",
+  "plain": "first second third",
+  "sq": "a b"
+ },
+ "nonstring_keys": {
+  "1": "b",
+  "2.5": "d",
+  "null": "c"
+ },
+ "norway_keys": {
+  "false": "x",
+  "n": "w",
+  "true": "t",
+  "y": "z"
+ },
+ "nul_and_controls": {
+  "a": "\u0000",
+  "b": " ",
+  "c": ""
+ },
+ "null_forms": {
+  "a": null,
+  "b": null,
+  "c": null,
+  "d": null,
+  "e": null,
+  "f": "",
+  "g": "",
+  "h": "nULL"
+ },
+ "number_forms_11_vs_12": {
+  "a": 493,
+  "b": "0o755",
+  "c": 31,
+  "d": 1000,
+  "e": 90,
+  "f": 685230,
+  "g": 12,
+  "h": "1e3",
+  "i": "1.5e3",
+  "j": 0.5,
+  "k": 1.0,
+  "l": 5,
+  "m": 8,
+  "n": "1,000",
+  "o": 0
+ },
+ "obsidian_style": {
+  "aliases": [
+   "Foo",
+   "Bar Baz"
+  ],
+  "created": {
+   "$ts": "2025-01-01"
+  },
+  "cssclasses": "wide",
+  "done": false,
+  "link": "[[Other Note]]",
+  "rating": 4,
+  "tags": [
+   "a/b",
+   "c"
+  ]
+ },
+ "only_comment": {},
+ "percent_start": {
+  "$error": "ScannerError"
+ },
+ "quoted_dates": {
+  "a": "2025-01-01",
+  "b": "2025-01-01T00:00:00.5+00:00"
+ },
+ "reserved_at": {
+  "$error": "ScannerError"
+ },
+ "sources_extended": {
+  "sources": [
+   {
+    "accessed_at": "2025-01-01T00:00:00+00:00",
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "source_type": "web",
+    "title": "It's ok",
+    "url": "https://x.example/a"
+   }
+  ]
+ },
+ "special_floats": {
+  "a": {
+   "$float": "inf"
+  },
+  "b": {
+   "$float": "-inf"
+  },
+  "c": {
+   "$float": "nan"
+  },
+  "d": {
+   "$float": "inf"
+  },
+  "e": {
+   "$float": "nan"
+  },
+  "f": "inf",
+  "g": "nan",
+  "h": {
+   "$float": "inf"
+  }
+ },
+ "string_edge": {
+  "a": "null",
+  "b": "true",
+  "c": "123",
+  "d": " lead",
+  "e": "tab\there",
+  "f": "nl\nx"
+ },
+ "tab_indent": {
+  "$error": "ScannerError"
+ },
+ "tags_block_list": {
+  "tags": [
+   "a",
+   "b"
+  ]
+ },
+ "tags_comma_string": {
+  "tags": "a, b"
+ },
+ "tags_empty": {
+  "tags": null,
+  "tags2": [],
+  "tags3": null
+ },
+ "tags_flow_list": {
+  "tags": [
+   "a",
+   "b",
+   "c d"
+  ]
+ },
+ "tags_mixed_types": {
+  "tags": [
+   1,
+   true,
+   {
+    "$ts": "2025-01-01"
+   },
+   null,
+   "a"
+  ]
+ },
+ "tags_scalar": {
+  "tags": "rust"
+ },
+ "top_level_list": {
+  "$notmap": true
+ },
+ "top_level_scalar": {
+  "$notmap": true
+ },
+ "unicode": {
+  "emoji🚀": 1,
+  "esc": "café 🚀",
+  "nbsp": "a b",
+  "title": "Ação – 日本語 🚀 naïve",
+  "日本": "valor"
+ },
+ "unquoted_date": {
+  "d": {
+   "$ts": "2025-01-01"
+  }
+ },
+ "unquoted_datetime": {
+  "created_at": {
+   "$ts": "2025-01-01T00:00:00+00:00"
+  }
+ },
+ "unquoted_datetime_micro_space": {
+  "a": {
+   "$ts": "2025-01-01T10:20:30.123456+00:00"
+  },
+  "b": {
+   "$ts": "2025-01-01T10:20:30"
+  }
+ },
+ "uuid_unquoted": {
+  "e": "1e100000-0000-0000-0000-000000000000",
+  "id": "123e4567-e89b-12d3-a456-426614174000",
+  "z": "00000000-0000-0000-0000-000000000000"
+ },
+ "version_like": {
+  "a": 1.1,
+  "b": "1.2.3",
+  "c": 2025,
+  "d": 83,
+  "e": 1.0,
+  "f": "1.10",
+  "g": "12e",
+  "h": "0x",
+  "i": "."
+ },
+ "wikilink_unquoted": {
+  "related": [
+   [
+    "Other"
+   ]
+  ]
+ }
+}
