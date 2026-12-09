@@ -1,0 +1,23 @@
+[package]
+name = "kit-llm"
+description = "Contrato agnóstico de provider LLM (tipos serde, capabilities por modelo, SSE incremental) com adapters OpenAI-wire e Gemini sobre reqwest/tokio."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["llm", "openai", "gemini", "sse", "agents"]
+categories = ["api-bindings", "web-programming::http-client"]
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+
+[lints]
+workspace = true
