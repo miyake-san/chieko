@@ -8,12 +8,15 @@
 //! Protocolo (3 tools): `research_start` → tarefas → agente executa → `research_submit` → novas
 //! tarefas … → `done`. `research_next` reconsulta as tarefas em aberto (idempotente).
 //!
-//! ⚠️ O log de eventos está em **memória** (`RunStore`): reiniciar o servidor perde as pesquisas
-//! em andamento (o relatório já gravado no cofre permanece). Trocar por SQLite = mudar o alias.
+//! O log de eventos de cada pesquisa fica em SQLite (`kit-fsm-sqlite`, arquivo `runs_db`): se o
+//! servidor reinicia, `research_next`/`research_submit` com um `run_id` desconhecido ao processo
+//! **retomam** a pesquisa reaplicando o log (mesmas tarefas, mesmos `task_id`). Limites: o acesso
+//! ao SQLite é síncrono (bloqueia o loop por instantes) e só foi testado com um processo.
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 use chieko_core::ChiekoConfig;
@@ -21,15 +24,15 @@ use chieko_executor::{ExecError, HarnessDriver, Status, Submission, VaultPersist
 use chieko_research::{Phase, ResearchConfig};
 use chieko_store::Vault;
 use chrono::Utc;
-use kit_fsm::MemoryStore;
+use kit_fsm_sqlite::SqliteEventStore;
 use kit_mcp::{Server, ServerInfo, ToolError, ToolHandler, ToolOutput, ToolSpec, parse_args};
 use kit_web_fetch::{FetchError, FetchPolicy, Fetched, Fetcher, HttpFetcher};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// Onde vive o log de eventos de cada pesquisa. Hoje em memória; ver aviso no topo.
-pub type RunStore = MemoryStore;
+/// Onde vive o log de eventos de cada pesquisa.
+pub type RunStore = SqliteEventStore;
 
 /// Máximo de pesquisas simultâneas no processo.
 pub const MAX_RUNS: usize = 64;
@@ -118,27 +121,25 @@ pub struct HarnessHandler<F> {
     runs: Mutex<HashMap<String, Slot<F>>>,
     fetcher: Shared<F>,
     vault: Arc<Vault>,
+    runs_db: PathBuf,
 }
 
 impl<F> HarnessHandler<F> {
-    /// Cria o handler.
+    /// Cria o handler. `runs_db` é o arquivo SQLite com o log de eventos das pesquisas.
     #[must_use]
-    pub fn new(vault: Arc<Vault>, fetcher: F) -> Self {
+    pub fn new(vault: Arc<Vault>, fetcher: F, runs_db: PathBuf) -> Self {
         Self {
             runs: Mutex::new(HashMap::new()),
             fetcher: Shared(Arc::new(fetcher)),
             vault,
+            runs_db,
         }
     }
 
-    fn slot(&self, run_id: &str) -> Result<Slot<F>, ToolError> {
-        let runs = self
-            .runs
+    fn lock_runs(&self) -> Result<MutexGuard<'_, HashMap<String, Slot<F>>>, ToolError> {
+        self.runs
             .lock()
-            .map_err(|_| ToolError::failed("estado corrompido"))?;
-        runs.get(run_id)
-            .cloned()
-            .ok_or_else(|| ToolError::Failed(format!("Unknown run_id {run_id:?}")))
+            .map_err(|_| ToolError::failed("estado corrompido"))
     }
 }
 
@@ -184,11 +185,38 @@ fn config_from(args: &StartArgs) -> Result<ResearchConfig, ToolError> {
 }
 
 impl<F: Fetcher + Send + Sync + 'static> HarnessHandler<F> {
+    /// Abre (ou retoma, reaplicando o log) o driver da pesquisa `run_id`.
+    fn open_driver(&self, run_id: &str) -> Result<Driver<F>, ToolError> {
+        let store = RunStore::open(&self.runs_db).map_err(ToolError::failed)?;
+        HarnessDriver::open(
+            run_id,
+            store,
+            self.fetcher.clone(),
+            VaultPersister::new(Arc::clone(&self.vault)),
+        )
+        .map_err(|e| exec_error(&e))
+    }
+
+    /// Pesquisa já conhecida pelo processo ou **retomada do log**; `Unknown` se nunca existiu.
+    fn slot(&self, run_id: &str) -> Result<Slot<F>, ToolError> {
+        if let Some(slot) = self.lock_runs()?.get(run_id).cloned() {
+            return Ok(slot);
+        }
+        let unknown = || ToolError::Failed(format!("Unknown run_id {run_id:?}"));
+        Uuid::parse_str(run_id).map_err(|_| unknown())?;
+        let driver = self.open_driver(run_id)?;
+        if driver.state().phase == Phase::Idle {
+            return Err(unknown()); // sem nenhum evento: nunca foi iniciada
+        }
+        let slot: Slot<F> = Arc::new(tokio::sync::Mutex::new(driver));
+        // Se outra chamada retomou ao mesmo tempo, fica a primeira (um driver por pesquisa).
+        Ok(Arc::clone(
+            self.lock_runs()?.entry(run_id.to_owned()).or_insert(slot),
+        ))
+    }
+
     fn new_slot(&self) -> Result<(String, Slot<F>), ToolError> {
-        let mut runs = self
-            .runs
-            .lock()
-            .map_err(|_| ToolError::failed("estado corrompido"))?;
+        let mut runs = self.lock_runs()?;
         if runs.len() >= MAX_RUNS {
             // Libera as já encerradas; as em andamento (ou em uso agora) ficam.
             runs.retain(|_, slot| {
@@ -203,13 +231,7 @@ impl<F: Fetcher + Send + Sync + 'static> HarnessHandler<F> {
             )));
         }
         let run_id = Uuid::new_v4().to_string();
-        let driver = HarnessDriver::open(
-            run_id.clone(),
-            RunStore::default(),
-            self.fetcher.clone(),
-            VaultPersister::new(Arc::clone(&self.vault)),
-        )
-        .map_err(|e| exec_error(&e))?;
+        let driver = self.open_driver(&run_id)?;
         let slot: Slot<F> = Arc::new(tokio::sync::Mutex::new(driver));
         runs.insert(run_id.clone(), Arc::clone(&slot));
         Ok((run_id, slot))
@@ -279,7 +301,11 @@ pub fn build(config: &ChiekoConfig) -> Result<Server<HarnessHandler<HttpFetcher>
         user_agent: "Chieko-Research-Bot/0.1".to_owned(),
         ..FetchPolicy::default()
     })?;
-    Ok(Server::new(INFO, TOOLS, HarnessHandler::new(vault, fetcher)).read_only(config.read_only))
+    let runs_db = config.db_path.with_file_name("harness-runs.db");
+    Ok(
+        Server::new(INFO, TOOLS, HarnessHandler::new(vault, fetcher, runs_db))
+            .read_only(config.read_only),
+    )
 }
 
 /// [`build`] com a configuração do ambiente.
@@ -318,8 +344,122 @@ mod tests {
     fn handler() -> (tempfile::TempDir, Arc<Vault>, HarnessHandler<Fake>) {
         let dir = tempfile::tempdir().unwrap();
         let vault = Arc::new(Vault::open(&dir.path().join("v"), &dir.path().join("d.db")).unwrap());
-        let h = HarnessHandler::new(Arc::clone(&vault), Fake);
+        let h = HarnessHandler::new(Arc::clone(&vault), Fake, dir.path().join("runs.db"));
         (dir, vault, h)
+    }
+
+    /// "Reinício do servidor": handler novo sobre o MESMO cofre e o MESMO arquivo de log.
+    fn restarted(dir: &tempfile::TempDir, vault: &Arc<Vault>) -> HarnessHandler<Fake> {
+        HarnessHandler::new(Arc::clone(vault), Fake, dir.path().join("runs.db"))
+    }
+
+    #[tokio::test]
+    async fn a_run_survives_a_server_restart_with_the_same_task_ids() {
+        let (dir, vault, h1) = handler();
+        let started = call(
+            &h1,
+            "research_start",
+            json!({"question": "Como funciona X?"}),
+        )
+        .await
+        .unwrap();
+        let run_id = started["run_id"].as_str().unwrap().to_owned();
+        let search = first_task(&started);
+        let gap = call(
+            &h1,
+            "research_submit",
+            json!({"run_id": run_id, "submission": {
+                "kind": "search", "task_id": search["task_id"],
+                "hits": [{"url": "https://a.example/1"}]}}),
+        )
+        .await
+        .unwrap();
+        let gap_task = first_task(&gap);
+        drop(h1);
+
+        // Processo novo: não conhece o run_id, mas o log em SQLite conhece.
+        let h2 = restarted(&dir, &vault);
+        let resumed = call(&h2, "research_next", json!({"run_id": run_id}))
+            .await
+            .unwrap();
+        assert_eq!(
+            first_task(&resumed),
+            gap_task,
+            "mesma tarefa, mesmo task_id"
+        );
+
+        // ...e a pesquisa continua até o fim no processo novo.
+        let synth = call(
+            &h2,
+            "research_submit",
+            json!({"run_id": run_id, "submission": {
+                "kind": "llm", "task_id": gap_task["task_id"], "output": {"need_more": false}}}),
+        )
+        .await
+        .unwrap();
+        let done = call(
+            &h2,
+            "research_submit",
+            json!({"run_id": run_id, "submission": {
+                "kind": "llm", "task_id": first_task(&synth)["task_id"],
+                "output": {"report": "X funciona assim [1]."}}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(done["state"]["status"], "done");
+        assert_eq!(vault.list_items(0, 10).unwrap().len(), 1);
+
+        // Um 3º processo ainda enxerga a pesquisa concluída.
+        let h3 = restarted(&dir, &vault);
+        let finished = call(&h3, "research_next", json!({"run_id": run_id}))
+            .await
+            .unwrap();
+        assert_eq!(finished["state"]["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn unknown_run_ids_are_not_resurrected() {
+        let (_d, _v, h) = handler();
+        let valid_but_never_started = Uuid::new_v4().to_string();
+        for id in [
+            valid_but_never_started.as_str(),
+            "nao-e-uuid",
+            "../../etc/passwd",
+        ] {
+            let err = h
+                .call("research_next", json!({"run_id": id}))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, ToolError::Failed(m) if m.contains("Unknown run_id")),
+                "{id}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn restarted_server_rejects_a_stale_task_id_without_logging() {
+        let (dir, vault, h1) = handler();
+        let started = call(&h1, "research_start", json!({"question": "q"}))
+            .await
+            .unwrap();
+        let run_id = started["run_id"].clone();
+        let search = first_task(&started);
+        drop(h1);
+
+        let h2 = restarted(&dir, &vault);
+        let err = h2
+            .call(
+                "research_submit",
+                json!({"run_id": run_id, "submission": {"kind": "error", "task_id": "velho", "error": "x"}}),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ToolError::Failed(m) if m.contains("não está em aberto")));
+        let again = call(&h2, "research_next", json!({"run_id": run_id}))
+            .await
+            .unwrap();
+        assert_eq!(first_task(&again), search, "estado intacto");
     }
 
     async fn call(h: &HarnessHandler<Fake>, name: &str, args: Value) -> Result<Value, ToolError> {

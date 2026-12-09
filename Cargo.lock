@@ -295,6 +295,7 @@ dependencies = [
  "chieko-store",
  "chrono",
  "kit-fsm",
+ "kit-fsm-sqlite",
  "kit-mcp",
  "kit-web-fetch",
  "serde",
@@ -1394,6 +1395,8 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 name = "parity-tests"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "chieko-cli",
  "chieko-core",
  "chieko-mcp-filesystem",
  "chieko-mcp-knowledge",
@@ -1402,13 +1405,16 @@ dependencies = [
  "chieko-mcp-web-search",
  "chieko-research",
  "chieko-store",
+ "chieko-web",
  "chrono",
  "kit-frontmatter",
  "kit-mcp",
  "kit-web-fetch",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "tokio",
+ "tower",
  "url",
 ]
 

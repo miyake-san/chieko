@@ -15,6 +15,7 @@ kit-frontmatter = { path = "crates/kit/frontmatter" }
 kit-web-fetch = { path = "crates/kit/web-fetch" }
 kit-mcp = { path = "crates/kit/mcp" }
 kit-fsm = { path = "crates/kit/fsm" }
+kit-fsm-sqlite = { path = "crates/kit/fsm-sqlite" }
 # --- internos: domínio ---
 chieko-core = { path = "crates/core" }
 chieko-store = { path = "crates/store" }

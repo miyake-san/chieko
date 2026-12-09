@@ -17,6 +17,7 @@ chieko-research.workspace = true
 chieko-store.workspace = true
 chrono.workspace = true
 kit-fsm.workspace = true
+kit-fsm-sqlite.workspace = true
 kit-mcp.workspace = true
 kit-web-fetch.workspace = true
 serde.workspace = true
