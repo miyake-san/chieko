@@ -6,7 +6,7 @@ This workspace uses [Sōgō](https://github.com/miyake-san/sogo-agent-platform) 
 - **Skills**: `.agents/skills/<skill-name>/SKILL.md`
 - **Agents**: `.agents/agents/<agent-name>/agent.yaml` and `instructions.md`
 
-**Installed skills (17):** `adr-skill`, `create-excalidraw-architecture`, `create-implementation-plan`, `create-rfc`, `create-specification`, `documentation-research`, `grill-me`, `grill-with-docs`, `handoff`, `harness-delivery-workflow`, `lang-rust`, `prototype`, `refactor`, `refactor-method-complexity-reduce`, `refactor-plan`, `rust-mcp-server-generator`, `security-specialist`
+**Installed skills (14):** `adr-skill`, `create-excalidraw-architecture`, `create-implementation-plan`, `create-rfc`, `create-specification`, `documentation-research`, `grill-me`, `harness-delivery-workflow`, `lang-rust`, `refactor`, `refactor-method-complexity-reduce`, `refactor-plan`, `rust-mcp-server-generator`, `security-specialist`
 
 **Installed agents (6):** `coder`, `planner`, `principal-software-engineer`, `researcher`, `reviewer`, `the-ironclad`
 
