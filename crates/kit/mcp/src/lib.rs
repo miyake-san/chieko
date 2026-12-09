@@ -14,8 +14,22 @@
 //! - tool desconhecida → texto `Unknown tool: {name}` **sem** `isError`, por paridade com o
 //!   servidor Python (D-mcp-2).
 //!
-//! 🔶 Versões de protocolo: negocia entre as listadas em [`SUPPORTED_PROTOCOLS`]; revisões mais
-//! novas da spec não foram verificadas.
+//! # Duas eras do protocolo (servidor *dual-era*)
+//!
+//! Verificado na spec (modelcontextprotocol.io, 2026-12-09): a revisão atual é `2026-07-28` e **não
+//! tem handshake**; as anteriores (`2025-11-25` e antes) usam `initialize`.
+//!
+//! - **Legacy** ([`SUPPORTED_PROTOCOLS`]): `initialize` negocia a versão; `tools/list` e
+//!   `tools/call` funcionam sem `_meta`. É o comportamento original, inalterado.
+//! - **Modern** ([`MODERN_PROTOCOLS`]): a requisição declara a versão em
+//!   `params._meta["io.modelcontextprotocol/protocolVersion"]` e o servidor a aceita ou rejeita
+//!   sozinha. Versão desconhecida → erro `-32022` com `data.supported`/`data.requested`;
+//!   `_meta.io.modelcontextprotocol/clientCapabilities` ausente → `-32602`; resultados levam
+//!   `resultType: "complete"`. `server/discover` (**MUST** na spec) devolve versões, capabilities e
+//!   `serverInfo` em `_meta`.
+//!
+//! A era de cada requisição é decidida por ela mesma (sem estado de sessão). Chaves `_meta`
+//! desconhecidas são ignoradas. 🔶 Não testado contra clientes reais (Claude Desktop, Copilot…).
 
 use std::future::Future;
 
@@ -23,8 +37,38 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-/// Versões do protocolo MCP que este servidor sabe falar (mais nova por último).
-pub const SUPPORTED_PROTOCOLS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
+/// Revisões *legacy* (com `initialize`) que este servidor fala (mais nova por último).
+pub const SUPPORTED_PROTOCOLS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+
+/// Revisões *modern* (versão por requisição, sem `initialize`). É o que `server/discover` anuncia
+/// e o que o erro `-32022` lista em `data.supported`.
+pub const MODERN_PROTOCOLS: &[&str] = &["2026-07-28"];
+
+const META_PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
+
+/// Código do `UnsupportedProtocolVersionError` (spec `2026-07-28`, página de versionamento).
+pub const UNSUPPORTED_PROTOCOL_VERSION: i32 = -32022;
+
+/// Era de protocolo de uma requisição.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Era {
+    Legacy,
+    Modern,
+}
+
+impl Era {
+    /// Na era moderna todo resultado leva `resultType: "complete"`.
+    fn stamp(self, mut result: Value) -> Value {
+        if self == Self::Modern
+            && let Some(object) = result.as_object_mut()
+        {
+            object.insert("resultType".to_owned(), json!("complete"));
+        }
+        result
+    }
+}
 
 /// Descrição estática de uma tool. Declarar as tools como `const` permite testar orçamento e
 /// snapshot de `tools/list` sem subir o servidor.
@@ -175,16 +219,34 @@ impl<H: ToolHandler + Sync> Server<H> {
             // Notificação (ex.: notifications/initialized): nunca responde.
             return None;
         };
+        let era = match era_of(&id, method, &params) {
+            Ok(era) => era,
+            Err(rejection) => return Some(*rejection),
+        };
         Some(match method {
             "initialize" => rpc_result(id, self.initialize(&params)),
+            "server/discover" => rpc_result(id, self.discover()),
             "ping" => rpc_result(id, json!({})),
-            "tools/list" => rpc_result(id, self.list_tools()),
+            "tools/list" => rpc_result(id, era.stamp(self.list_tools())),
             "tools/call" => match self.call_tool(&params).await {
-                Ok(result) => rpc_result(id, result),
+                Ok(result) => rpc_result(id, era.stamp(result)),
                 Err(message) => rpc_error(id, -32602, &message),
             },
             "" => rpc_error(id, -32600, "Invalid Request"),
             other => rpc_error(id, -32601, &format!("Method not found: {other}")),
+        })
+    }
+
+    /// `DiscoverResult` (spec `2026-07-28`, `server/discover`). `ttlMs`/`cacheScope` e
+    /// `instructions` são opcionais/indefinidos na página lida e por isso não são enviados.
+    fn discover(&self) -> Value {
+        json!({
+            "resultType": "complete",
+            "supportedVersions": MODERN_PROTOCOLS,
+            "capabilities": { "tools": {} },
+            "_meta": {
+                META_SERVER_INFO: { "name": self.info.name, "version": self.info.version },
+            },
         })
     }
 
@@ -288,6 +350,50 @@ fn rpc_result(id: Value, result: Value) -> Value {
 
 fn rpc_error(id: Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+/// Decide a era da requisição. `Err` já é a resposta de rejeição (boxed: é grande).
+///
+/// - `initialize` é sempre *legacy*.
+/// - Sem `_meta[protocolVersion]` → *legacy* (comportamento original, sem exigir nada).
+/// - Com a chave: versão não-string → `-32602`; fora de [`MODERN_PROTOCOLS`] → `-32022`; e, exceto
+///   em `server/discover`, `clientCapabilities` ausente → `-32602` (campo obrigatório na spec).
+fn era_of(id: &Value, method: &str, params: &Value) -> Result<Era, Box<Value>> {
+    if method == "initialize" {
+        return Ok(Era::Legacy);
+    }
+    let Some(meta) = params.get("_meta").and_then(Value::as_object) else {
+        return Ok(Era::Legacy);
+    };
+    let Some(version) = meta.get(META_PROTOCOL_VERSION) else {
+        return Ok(Era::Legacy);
+    };
+    let Some(version) = version.as_str() else {
+        return Err(Box::new(rpc_error(
+            id.clone(),
+            -32602,
+            &format!("_meta.{META_PROTOCOL_VERSION} must be a string"),
+        )));
+    };
+    if !MODERN_PROTOCOLS.contains(&version) {
+        return Err(Box::new(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": UNSUPPORTED_PROTOCOL_VERSION,
+                "message": "Unsupported protocol version",
+                "data": { "supported": MODERN_PROTOCOLS, "requested": version },
+            },
+        })));
+    }
+    if method != "server/discover" && !meta.contains_key(META_CLIENT_CAPABILITIES) {
+        return Err(Box::new(rpc_error(
+            id.clone(),
+            -32602,
+            &format!("missing required _meta field: {META_CLIENT_CAPABILITIES}"),
+        )));
+    }
+    Ok(Era::Modern)
 }
 
 fn tool_result(text: &str, is_error: bool) -> Value {
@@ -449,7 +555,109 @@ mod tests {
         assert_eq!(r["result"]["serverInfo"]["name"], "t");
         // versão desconhecida → a mais nova que sabemos
         let r = rpc(&s, json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01"}})).await;
-        assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(r["result"]["protocolVersion"], "2025-11-25");
+        // legacy não carrega resultType
+        assert!(r["result"].get("resultType").is_none());
+    }
+
+    const PV: &str = "io.modelcontextprotocol/protocolVersion";
+    const CC: &str = "io.modelcontextprotocol/clientCapabilities";
+
+    fn modern(method: &str, extra: Value) -> Value {
+        let mut params = json!({ "_meta": { PV: "2026-07-28", CC: {} } });
+        if let (Some(p), Some(e)) = (params.as_object_mut(), extra.as_object()) {
+            p.extend(e.clone());
+        }
+        json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})
+    }
+
+    #[tokio::test]
+    async fn discover_announces_modern_versions_and_server_info() {
+        let s = server();
+        let msg = json!({"jsonrpc":"2.0","id":3,"method":"server/discover",
+            "params":{"_meta":{PV:"2026-07-28"}}});
+        let r = rpc(&s, msg).await;
+        assert_eq!(r["id"], 3);
+        assert_eq!(r["result"]["resultType"], "complete");
+        assert_eq!(r["result"]["supportedVersions"], json!(["2026-07-28"]));
+        assert!(r["result"]["capabilities"]["tools"].is_object());
+        assert_eq!(
+            r["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+            "t"
+        );
+    }
+
+    #[tokio::test]
+    async fn discover_works_without_meta() {
+        let r = rpc(
+            &server(),
+            json!({"jsonrpc":"2.0","id":1,"method":"server/discover"}),
+        )
+        .await;
+        assert_eq!(r["result"]["supportedVersions"], json!(["2026-07-28"]));
+    }
+
+    #[tokio::test]
+    async fn discover_with_unsupported_version_returns_32022() {
+        let msg = json!({"jsonrpc":"2.0","id":4,"method":"server/discover",
+            "params":{"_meta":{PV:"2099-01-01"}}});
+        let r = rpc(&server(), msg).await;
+        assert_eq!(r["error"]["code"], UNSUPPORTED_PROTOCOL_VERSION);
+        assert_eq!(r["error"]["data"]["supported"], json!(["2026-07-28"]));
+        assert_eq!(r["error"]["data"]["requested"], "2099-01-01");
+    }
+
+    #[tokio::test]
+    async fn modern_tools_list_and_call_carry_result_type() {
+        let s = server();
+        let r = rpc(&s, modern("tools/list", json!({}))).await;
+        assert_eq!(r["result"]["resultType"], "complete");
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 2);
+        let r = rpc(
+            &s,
+            modern(
+                "tools/call",
+                json!({"name":"echo","arguments":{"text":"oi"}}),
+            ),
+        )
+        .await;
+        assert_eq!(r["result"]["resultType"], "complete");
+        assert_eq!(r["result"]["content"][0]["text"], "oi");
+    }
+
+    #[tokio::test]
+    async fn modern_request_without_client_capabilities_is_invalid_params() {
+        let msg = json!({"jsonrpc":"2.0","id":5,"method":"tools/list",
+            "params":{"_meta":{PV:"2026-07-28"}}});
+        let r = rpc(&server(), msg).await;
+        assert_eq!(r["error"]["code"], -32602);
+    }
+
+    #[tokio::test]
+    async fn modern_request_with_unknown_version_returns_32022() {
+        let msg = json!({"jsonrpc":"2.0","id":6,"method":"tools/list",
+            "params":{"_meta":{PV:"2027-01-01", CC:{}}}});
+        let r = rpc(&server(), msg).await;
+        assert_eq!(r["error"]["code"], UNSUPPORTED_PROTOCOL_VERSION);
+        assert_eq!(r["error"]["data"]["requested"], "2027-01-01");
+        assert_eq!(r["id"], 6);
+    }
+
+    #[tokio::test]
+    async fn non_string_protocol_version_is_invalid_params() {
+        let msg = json!({"jsonrpc":"2.0","id":8,"method":"tools/list",
+            "params":{"_meta":{PV: 20260728, CC:{}}}});
+        let r = rpc(&server(), msg).await;
+        assert_eq!(r["error"]["code"], -32602);
+    }
+
+    #[tokio::test]
+    async fn legacy_requests_ignore_unrelated_meta() {
+        let msg = json!({"jsonrpc":"2.0","id":9,"method":"tools/list",
+            "params":{"_meta":{"progressToken":"x"}}});
+        let r = rpc(&server(), msg).await;
+        assert!(r["result"].get("resultType").is_none());
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]
