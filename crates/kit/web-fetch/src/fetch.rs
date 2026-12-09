@@ -1,6 +1,10 @@
 //! Cliente HTTP com as defesas de RE-7 (SSRF), RE-8 (tamanho), RE-9 (timeouts) e RE-10 (MIME).
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 use reqwest::{
     Client,
@@ -113,6 +117,15 @@ impl HttpFetcher {
     ///
     /// [`FetchError::Http`] se o cliente não puder ser construído.
     pub fn new(policy: FetchPolicy) -> Result<Self, FetchError> {
+        let resolver = GuardedResolver::system(policy.allow_private_hosts);
+        Self::with_resolver(policy, resolver)
+    }
+
+    /// Mesmo que [`HttpFetcher::new`], com o resolvedor injetado (testes de rebinding).
+    pub(crate) fn with_resolver<L: Lookup>(
+        policy: FetchPolicy,
+        resolver: GuardedResolver<L>,
+    ) -> Result<Self, FetchError> {
         let allow_private = policy.allow_private_hosts;
         let max_redirects = policy.max_redirects;
         let redirect = Policy::custom(move |attempt| {
@@ -130,7 +143,7 @@ impl HttpFetcher {
             .timeout(policy.timeout)
             .redirect(redirect)
             .no_proxy()
-            .dns_resolver(Arc::new(GuardedResolver { allow_private }))
+            .dns_resolver(Arc::new(resolver))
             .build()
             .map_err(|e| FetchError::Http(e.to_string()))?;
         Ok(Self { client, policy })
@@ -226,28 +239,95 @@ fn classify(header: Option<&reqwest::header::HeaderValue>) -> Result<ContentKind
     }
 }
 
-/// Resolvedor DNS que descarta IPs internos. É aqui que se conhece o IP real do destino.
-#[derive(Debug, Clone, Copy)]
-struct GuardedResolver {
-    allow_private: bool,
+/// Consulta DNS usada pelo [`GuardedResolver`]. Existe como ponto de injeção para os testes
+/// simularem DNS rebinding sem rede; em produção é sempre [`SystemLookup`].
+pub(crate) trait Lookup: Clone + Send + Sync + 'static {
+    /// Todos os endereços de `host` (porta irrelevante: o `reqwest` usa a da URL).
+    fn lookup(
+        &self,
+        host: &str,
+    ) -> impl std::future::Future<Output = std::io::Result<Vec<SocketAddr>>> + Send;
 }
 
-impl Resolve for GuardedResolver {
+/// Resolução do sistema (`getaddrinfo` via `tokio::net::lookup_host`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SystemLookup;
+
+impl Lookup for SystemLookup {
+    fn lookup(
+        &self,
+        host: &str,
+    ) -> impl std::future::Future<Output = std::io::Result<Vec<SocketAddr>>> + Send {
+        let host = host.to_owned();
+        async move { Ok(tokio::net::lookup_host((host.as_str(), 0)).await?.collect()) }
+    }
+}
+
+/// Resolvedor DNS que descarta IPs internos. É aqui que se conhece o IP real do destino.
+///
+/// **DNS pinning.** O `reqwest` conecta *exatamente* aos endereços devolvidos por [`Resolve`]:
+/// não há uma segunda resolução entre a checagem e o `connect`, então um servidor DNS malicioso
+/// não consegue responder "público" para a checagem e "interno" para a conexão (rebinding
+/// clássico). Cada conexão nova (inclusive cada salto de redirect) passa por aqui de novo e é
+/// filtrada de novo; nada é cacheado entre chamadas.
+#[derive(Debug, Clone)]
+pub(crate) struct GuardedResolver<L> {
+    lookup: L,
+    forbidden: fn(IpAddr) -> bool,
+}
+
+impl GuardedResolver<SystemLookup> {
+    pub(crate) fn system(allow_private: bool) -> Self {
+        Self::new(SystemLookup, allow_private)
+    }
+}
+
+impl<L: Lookup> GuardedResolver<L> {
+    pub(crate) fn new(lookup: L, allow_private: bool) -> Self {
+        let forbidden: fn(IpAddr) -> bool = if allow_private {
+            |_| false
+        } else {
+            is_forbidden_ip
+        };
+        Self { lookup, forbidden }
+    }
+
+    /// Só para testes: substitui o predicado (ex.: aceitar o loopback do servidor de teste mas
+    /// continuar barrando o resto, sem desligar a validação de redirects).
+    #[cfg(test)]
+    pub(crate) fn with_predicate(lookup: L, forbidden: fn(IpAddr) -> bool) -> Self {
+        Self { lookup, forbidden }
+    }
+}
+
+/// Mantém só os endereços permitidos; vazio → erro (fail-closed, nunca cai para "qualquer um").
+pub(crate) fn filter_allowed(
+    host: &str,
+    resolved: Vec<SocketAddr>,
+    forbidden: fn(IpAddr) -> bool,
+) -> Result<Vec<SocketAddr>, String> {
+    let kept: Vec<SocketAddr> = resolved
+        .into_iter()
+        .filter(|addr| !forbidden(addr.ip()))
+        .collect();
+    if kept.is_empty() {
+        Err(format!(
+            "{host} resolve apenas para endereços não permitidos"
+        ))
+    } else {
+        Ok(kept)
+    }
+}
+
+impl<L: Lookup> Resolve for GuardedResolver<L> {
     fn resolve(&self, name: Name) -> Resolving {
-        let allow_private = self.allow_private;
+        let lookup = self.lookup.clone();
+        let forbidden = self.forbidden;
         Box::pin(async move {
             let host = name.as_str().to_owned();
-            let resolved: Vec<SocketAddr> =
-                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let kept: Vec<SocketAddr> = resolved
-                .into_iter()
-                .filter(|addr| allow_private || !is_forbidden_ip(addr.ip()))
-                .collect();
-            if kept.is_empty() {
-                let err: Box<dyn std::error::Error + Send + Sync> =
-                    format!("{host} resolve apenas para endereços não permitidos").into();
-                return Err(err);
-            }
+            let resolved = lookup.lookup(&host).await?;
+            let kept = filter_allowed(&host, resolved, forbidden)
+                .map_err(|msg| -> Box<dyn std::error::Error + Send + Sync> { msg.into() })?;
             let addrs: Addrs = Box::new(kept.into_iter());
             Ok(addrs)
         })

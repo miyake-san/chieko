@@ -45,6 +45,8 @@ fn forbidden_v6(ip: Ipv6Addr) -> bool {
         || (seg[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
         || (seg[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
         || (seg[0] == 0x2001 && seg[1] == 0x0db8) // 2001:db8::/32 documentação
+        || (seg[0] == 0x2001 && seg[1] == 0x0000) // 2001::/32 Teredo (IPv4 ofuscado: não dá para validar)
+        || (seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001) // 64:ff9b:1::/48 NAT64 local (RFC 8215)
 }
 
 /// IPv4 embutido em IPv6: `::ffff:a.b.c.d`, `::a.b.c.d`, `64:ff9b::/96` (NAT64) e `2002::/16` (6to4).
@@ -167,6 +169,105 @@ mod tests {
         ] {
             assert!(!is_forbidden_ip(ip(s)), "{s} deveria ser permitido");
         }
+    }
+
+    /// Formas "IPv4 dentro de IPv6": o IPv4 embutido é que decide (ADR-013 R2).
+    #[test]
+    fn embedded_ipv4_in_ipv6_is_judged_by_the_embedded_address() {
+        let blocked = [
+            // IPv4-mapped (::ffff:0:0/96), em notação pontuada e hexadecimal
+            "::ffff:10.0.0.1",
+            "::ffff:192.168.1.1",
+            "::ffff:172.16.0.1",
+            "::ffff:100.64.0.1",
+            "::ffff:0.0.0.0",
+            "::ffff:7f00:1",
+            "::ffff:a9fe:a9fe",
+            // IPv4-compatible (obsoleto, ::/96)
+            "::127.0.0.1",
+            "::10.0.0.1",
+            "::2",
+            // NAT64 (64:ff9b::/96)
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b::a00:1",
+            "64:ff9b::c0a8:101",
+            "64:ff9b::7f00:1",
+            // 6to4 (2002::/16): o IPv4 está nos bits 16..48
+            "2002:a9fe:a9fe::",
+            "2002:c0a8:101::1",
+            "2002:a00:1::",
+            "2002:7f00:1::",
+            // prefixos que não permitem validar o IPv4 embutido: bloqueados por inteiro
+            "64:ff9b:1::1",
+            "64:ff9b:1:ffff::8.8.8.8",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+        ];
+        for s in blocked {
+            assert!(is_forbidden_ip(ip(s)), "{s} deveria ser bloqueado");
+        }
+
+        let allowed = [
+            "::ffff:8.8.8.8",
+            "::ffff:808:808",
+            "::8.8.8.8",
+            "64:ff9b::808:808",
+            "2002:808:808::1",
+            "2606:4700:4700::1111",
+        ];
+        for s in allowed {
+            assert!(!is_forbidden_ip(ip(s)), "{s} deveria ser permitido");
+        }
+    }
+
+    #[test]
+    fn embedded_ipv4_rules_match_the_plain_ipv4_rules_for_every_forbidden_v4() {
+        // Para cada v4 proibido, as três encapsulações precisam concordar com o v4 puro.
+        for v4 in [
+            Ipv4Addr::new(127, 0, 0, 1),
+            Ipv4Addr::new(10, 255, 0, 1),
+            Ipv4Addr::new(172, 20, 1, 1),
+            Ipv4Addr::new(192, 168, 50, 5),
+            Ipv4Addr::new(169, 254, 169, 254),
+            Ipv4Addr::new(100, 100, 100, 200),
+            Ipv4Addr::new(0, 0, 0, 0),
+            Ipv4Addr::new(224, 0, 0, 251),
+        ] {
+            assert!(is_forbidden_ip(IpAddr::V4(v4)), "{v4} puro");
+            let [a, b, c, d] = v4.octets();
+            let (hi, lo) = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
+            let mapped = Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, hi, lo);
+            let nat64 = Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, hi, lo);
+            let six_to_four = Ipv6Addr::new(0x2002, hi, lo, 0, 0, 0, 0, 1);
+            for wrapped in [mapped, nat64, six_to_four] {
+                assert!(
+                    is_forbidden_ip(IpAddr::V6(wrapped)),
+                    "{wrapped} (de {v4}) deveria ser bloqueado"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn url_hosts_in_ipv6_embedded_and_obfuscated_ipv4_forms_are_blocked() {
+        for bad in [
+            "http://[::ffff:127.0.0.1]/",
+            "http://[::ffff:7f00:1]/",
+            "http://[::ffff:169.254.169.254]/latest/meta-data",
+            "http://[64:ff9b::7f00:1]/",
+            "http://[64:ff9b::a9fe:a9fe]/",
+            "http://[2002:7f00:1::]/",
+            "http://[2002:a9fe:a9fe::]/",
+            // o `url` normaliza as formas ofuscadas de IPv4 para o endereço real
+            "http://0x7f.1/",
+            "http://0177.0.0.1/",
+            "http://127.1/",
+            "http://0x7f000001/",
+            "http://017700000001/",
+            "http://0.0.0.0/",
+        ] {
+            assert!(check(bad, false).is_err(), "{bad} deveria ser bloqueado");
+        }
+        assert!(check("http://[::ffff:8.8.8.8]/", false).is_ok());
     }
 
     fn check(url: &str, allow_private: bool) -> Result<(), FetchError> {

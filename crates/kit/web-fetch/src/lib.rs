@@ -14,6 +14,9 @@ mod extract;
 mod fetch;
 mod guard;
 
+#[cfg(test)]
+mod ssrf_tests;
+
 pub use extract::{Extracted, extract_html};
 pub use fetch::{ContentKind, FetchPolicy, Fetched, Fetcher, HttpFetcher};
 pub use guard::is_forbidden_ip;
