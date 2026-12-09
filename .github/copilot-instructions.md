@@ -4,22 +4,32 @@
 
 **Chieko (知恵庫)** is an AI-powered Research Operating System built on MCP (Model Context Protocol).
 
-- **Language**: Python 3.13+
-- **Package manager**: uv (workspaces)
+- **Language**: Python 3.13+ (legado, em `.legacy-python/`) e Rust (em `crates/`)
+- **Package manager**: uv (workspaces) para o Python; Cargo workspace para o Rust
 - **Architecture**: Modular monorepo
+
+**Migração em andamento: Python (`.legacy-python/`) → Rust (`crates/`).** O código Python foi movido
+para `.legacy-python/` e está sendo reescrito em Rust. Estas instruções (convenções, padrão de
+servidor MCP, testes) descrevem o código Python legado; para o Rust veja
+[`crates/README.md`](../crates/README.md) (convenções e estrutura),
+[`docs/rust-migration/00-iniciar-migracao-rust.md`](../docs/rust-migration/00-iniciar-migracao-rust.md)
+e [`MEMORY.md`](../MEMORY.md) (estado atual). Comandos Python devem ser executados dentro de
+`.legacy-python/`.
 
 ## Repository Structure
 
 ```
-packages/core/              # chieko-core: base models and interfaces
-packages/knowledge-base/    # chieko-knowledge-base: Markdown + SQLite storage
-packages/research-engine/   # chieko-research-engine: sessions and citations
-packages/article-generator/ # chieko-article-generator: content generation
-packages/knowledge-graph/   # chieko-knowledge-graph: graph operations
-mcp/*/                      # MCP servers (one per sub-directory)
-apps/cli/                   # Click CLI
-apps/web/                   # FastAPI web app
-tests/                      # pytest test suite
+.legacy-python/packages/core/              # chieko-core: base models and interfaces
+.legacy-python/packages/knowledge-base/    # chieko-knowledge-base: Markdown + SQLite storage
+.legacy-python/packages/research-engine/   # chieko-research-engine: sessions and citations
+.legacy-python/packages/article-generator/ # chieko-article-generator: content generation
+.legacy-python/packages/knowledge-graph/   # chieko-knowledge-graph: graph operations
+.legacy-python/mcp/*/                      # MCP servers (one per sub-directory)
+.legacy-python/apps/cli/                   # Click CLI
+.legacy-python/apps/web/                   # FastAPI web app
+.legacy-python/tests/                      # pytest test suite
+crates/                                    # Cargo workspace (Rust): kit-* (genérico) e chieko-* (domínio)
+tests/golden/                              # corpus de paridade Python x Rust
 ```
 
 ## Coding Conventions
@@ -61,8 +71,8 @@ def create_server() -> Server:
 
 - Use `pytest` with `pytest-asyncio` (asyncio_mode = "auto")
 - Use `tmp_path` fixture for all filesystem tests
-- Integration tests go in `tests/integration/`
-- Unit tests go in `tests/unit/`
+- Integration tests go in `.legacy-python/tests/integration/`
+- Unit tests go in `.legacy-python/tests/unit/`
 - All async test methods should be `async def test_...`
 
 ## Key Models
@@ -108,9 +118,18 @@ Ask Copilot:
 
 ## Running Locally
 
+Python (legado), dentro de `.legacy-python/`:
+
 ```bash
+cd .legacy-python
 uv sync --all-packages
 uv run chieko --help
 uv run pytest
 uv run ruff check .
+```
+
+Rust, a partir da raiz:
+
+```bash
+cargo test --workspace --locked
 ```

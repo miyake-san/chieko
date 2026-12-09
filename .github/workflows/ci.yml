@@ -1,5 +1,8 @@
 name: CI
 
+# Jobs Python (legado). O código Python vive em .legacy-python/ durante a
+# migração para Rust; o Rust é coberto por .github/workflows/rust.yml.
+
 on:
   push:
     branches: [main, develop]
@@ -25,13 +28,20 @@ jobs:
           version: "latest"
 
       - name: Set up Python ${{ matrix.python-version }}
+        working-directory: .legacy-python
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --all-packages --dev
+        working-directory: .legacy-python
+        run: uv sync --frozen --all-packages --dev
 
       - name: Run tests
+        working-directory: .legacy-python
         run: uv run pytest tests/ -v --tb=short
+
+      - name: MCP tool budget
+        working-directory: .legacy-python
+        run: uv run pytest tests/integration/test_mcp_tool_budget.py -v --tb=short --no-cov
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
@@ -53,12 +63,15 @@ jobs:
           version: "latest"
 
       - name: Install dependencies
-        run: uv sync --all-packages --dev
+        working-directory: .legacy-python
+        run: uv sync --frozen --all-packages --dev
 
       - name: Ruff lint
+        working-directory: .legacy-python
         run: uv run ruff check .
 
       - name: Ruff format check
+        working-directory: .legacy-python
         run: uv run ruff format --check .
 
   typecheck:
@@ -75,7 +88,9 @@ jobs:
           version: "latest"
 
       - name: Install dependencies
-        run: uv sync --all-packages --dev
+        working-directory: .legacy-python
+        run: uv sync --frozen --all-packages --dev
 
       - name: mypy
+        working-directory: .legacy-python
         run: uv run mypy packages/ mcp/ apps/ --ignore-missing-imports

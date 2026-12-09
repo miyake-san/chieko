@@ -1,15 +1,21 @@
 repos:
+  # Hooks Python: o código vive em .legacy-python/ durante a migração para Rust.
+  # O ruff descobre a configuração em .legacy-python/pyproject.toml pelo caminho de cada arquivo.
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.8.0
     hooks:
       - id: ruff
+        files: ^\.legacy-python/
         args: [--fix]
       - id: ruff-format
+        files: ^\.legacy-python/
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v1.13.0
     hooks:
       - id: mypy
+        files: ^\.legacy-python/(packages|mcp|apps)/
+        args: [--ignore-missing-imports, --config-file=.legacy-python/pyproject.toml]
         additional_dependencies:
           - types-all
 

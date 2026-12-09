@@ -15,8 +15,9 @@ chieko-*   domínio e binários                → dependem do kit, nunca o cont
 | `kit-safe-path` | `safe_join(root, rel)`: junta caminho sem escapar da raiz (`..`, absoluto, symlink, NUL) | — |
 | `kit-frontmatter` | Lê/escreve Markdown com frontmatter YAML (leitura tolerante, escrita determinística) | `serde_yaml_ng` (isolado em `yaml.rs`) |
 | `kit-web-fetch` | HTTP com defesa SSRF (IP privado/metadata, DNS filtrado, redirect revalidado, limite de bytes, só texto) + extração de HTML | `reqwest`, `scraper` |
-| `kit-mcp` | Servidor MCP stdio mínimo (JSON-RPC), tabela estática de tools, orçamento de tools, modo somente-leitura | `serde_json`, `tokio` |
+| `kit-mcp` | Servidor MCP stdio mínimo (JSON-RPC), *dual-era* (legacy `initialize` até 2025-11-25 + `server/discover`/`_meta.protocolVersion` 2026-07-28), tabela estática de tools, orçamento de tools, modo somente-leitura | `serde_json`, `tokio` |
 | `kit-fsm` | Máquina de estados *sans-IO*: `Machine::reduce`, log de eventos, replay, ids de efeito determinísticos | `sha2` |
+| `kit-fsm-sqlite` | Backend SQLite (WAL) do log de eventos do `kit-fsm`: append concorrente (`BEGIN IMMEDIATE`), replay, `list_runs` | `rusqlite` |
 
 Para usar em outro projeto: `kit-x = { git = "…", path = "crates/kit/x" }` (ou copie o diretório;
 cada crate tem seu `Cargo.toml` e testes próprios).
@@ -39,7 +40,7 @@ cada crate tem seu `Cargo.toml` e testes próprios).
 | `chieko-mcp-web-search` | `chieko-web-search-server` |
 | `chieko-mcp-filesystem` | `chieko-filesystem-server` |
 | `chieko-mcp-obsidian` | `chieko-obsidian-server` |
-| `chieko-mcp-harness` | `chieko-harness-server` (3 tools: `research_start`/`research_next`/`research_submit`; log de eventos **em memória**) |
+| `chieko-mcp-harness` | `chieko-harness-server` (3 tools: `research_start`/`research_next`/`research_submit`; log de eventos em SQLite, retoma pesquisas após reinício) |
 | `chieko-cli` | `chieko` |
 | `chieko-web` | `chieko-web` (axum; `127.0.0.1:8080`; fora de loopback exige `CHIEKO_WEB_TOKEN`) |
 

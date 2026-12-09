@@ -6,6 +6,18 @@ Chieko is designed as a **modular, AI-first Research Operating System** built on
 
 ---
 
+## Migração em andamento: Python (`.legacy-python/`) → Rust (`crates/`)
+
+Este documento descreve a arquitetura da implementação **Python legada**, hoje em
+[`.legacy-python/`](.legacy-python/) (os caminhos `packages/`, `mcp/` e `apps/` abaixo são relativos a
+essa pasta). Em paralelo, o Cargo workspace em [`crates/`](crates/README.md) reescreve a plataforma
+em Rust (camada genérica `kit-*` + domínio `chieko-*`). A arquitetura-alvo, a validação das pesquisas
+e as propostas de ADR estão em
+[`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md);
+o estado atual e as pendências estão em [`MEMORY.md`](MEMORY.md).
+
+---
+
 ## Design Principles
 
 | Principle | Description |
@@ -32,6 +44,8 @@ each decision.
 ---
 
 ## Layer Architecture
+
+Diagrama do legado Python; os caminhos `packages/`, `mcp/` e `apps/` são relativos a `.legacy-python/`.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -61,7 +75,7 @@ each decision.
 
 ## Package Responsibilities
 
-### `packages/core` — Foundation
+### `.legacy-python/packages/core` — Foundation
 
 The core package defines the shared data models and **abstract interfaces** that all other packages depend on. It has minimal runtime dependencies (only Pydantic and structlog).
 
@@ -71,7 +85,7 @@ Key components:
 - `config.py` — `ChiekoConfig` using pydantic-settings with `CHIEKO_` env prefix
 - `logging.py` — Structured logging via structlog
 
-### `packages/knowledge-base` — Storage
+### `.legacy-python/packages/knowledge-base` — Storage
 
 Implements the `KnowledgeBaseInterface` with:
 - **Markdown files** for human-readable, Obsidian-compatible storage
@@ -92,7 +106,7 @@ created_at: "2025-01-01T00:00:00"
 Content with [[wikilinks]] and #tags.
 ```
 
-### `packages/research-engine` — Research Workflows
+### `.legacy-python/packages/research-engine` — Research Workflows
 
 Manages the full research lifecycle:
 - `ResearchSessionManager` — CRUD for research sessions in SQLite
@@ -100,7 +114,7 @@ Manages the full research lifecycle:
 - `CitationTracker` — Citation key management and bibliography formatting
 - `ReportGenerator` — Structured Markdown report generation
 
-### `packages/article-generator` — Content Generation
+### `.legacy-python/packages/article-generator` — Content Generation
 
 Scaffold-based article generation (LLM integration via override):
 - `ArticleGenerator` — Generates structured articles from `KnowledgeItem` lists
@@ -108,10 +122,10 @@ Scaffold-based article generation (LLM integration via override):
 
 Article types: `TECHNICAL`, `BLOG_POST`, `EXECUTIVE_SUMMARY`, `LINKEDIN_POST`, `RESEARCH_REPORT`
 
-### `packages/knowledge-graph` — Graph Intelligence
+### `.legacy-python/packages/knowledge-graph` — Graph Intelligence
 
 Entity and relationship management:
-- `NetworkXGraph` — Implements `KnowledgeGraphInterface`; per [ADR-003](docs/adr/ADR-003-knowledge-graph-architecture.md), entities and relationships are persisted as tables (`graph_entities`, `graph_edges`) in the shared `KnowledgeDatabase` (`packages/knowledge-base`) rather than a standalone graph database. NetworkX itself is used only as an in-process algorithm cache — `load()` rebuilds it from the database on demand.
+- `NetworkXGraph` — Implements `KnowledgeGraphInterface`; per [ADR-003](docs/adr/ADR-003-knowledge-graph-architecture.md), entities and relationships are persisted as tables (`graph_entities`, `graph_edges`) in the shared `KnowledgeDatabase` (`.legacy-python/packages/knowledge-base`) rather than a standalone graph database. NetworkX itself is used only as an in-process algorithm cache — `load()` rebuilds it from the database on demand.
 - `EntityExtractor` — Regex-based entity extraction (URL, email, acronym, version)
 - Future: Neo4j backend via the same interface
 

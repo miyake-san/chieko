@@ -2,6 +2,12 @@
 
 This roadmap outlines the development phases for the Chieko platform.
 
+> **Migração em andamento: Python (`.legacy-python/`) → Rust (`crates/`).** As fases abaixo foram
+> escritas para a implementação Python, hoje em [`.legacy-python/`](.legacy-python/). O Cargo workspace
+> em [`crates/`](crates/README.md) a reescreve em Rust; o plano em fases da migração está em
+> [`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md)
+> e o estado atual em [`MEMORY.md`](MEMORY.md). Os itens abaixo não foram reavaliados em função da migração.
+
 ---
 
 ## Phase 1 — Knowledge Vault 🚧 In Progress

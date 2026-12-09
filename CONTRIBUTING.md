@@ -10,13 +10,27 @@ Be respectful, inclusive, and constructive. We follow the [Contributor Covenant]
 
 ---
 
+## Migração em andamento: Python (`.legacy-python/`) → Rust (`crates/`)
+
+O código Python foi movido para [`.legacy-python/`](.legacy-python/) (temporário) e está sendo
+reescrito em Rust no Cargo workspace [`crates/`](crates/README.md). Até a migração terminar, as duas
+árvores coexistem: o CI Python (`.github/workflows/ci.yml`) roda dentro de `.legacy-python/` e o CI
+Rust (`.github/workflows/rust.yml`) roda `cargo fmt`, `clippy`, `test` e o script de independência
+do kit na raiz. Todos os comandos Python deste guia devem ser executados **dentro de
+`.legacy-python/`**. Veja [`crates/README.md`](crates/README.md),
+[`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md)
+e [`MEMORY.md`](MEMORY.md) para o estado atual.
+
+---
+
 ## Getting Started
 
 ### Prerequisites
 
-- Python 3.13+
+- Python 3.13+ (legado, dentro de `.legacy-python/`)
 - [uv](https://docs.astral.sh/uv/) package manager
 - Git
+- Toolchain Rust (versão fixada em [`rust-toolchain.toml`](rust-toolchain.toml)) para trabalhar em `crates/`
 
 ### Setup
 
@@ -25,16 +39,28 @@ Be respectful, inclusive, and constructive. We follow the [Contributor Covenant]
 git clone https://github.com/YOUR_USERNAME/chieko.git
 cd chieko
 
+# Python (legado): tudo dentro de .legacy-python/
+cd .legacy-python
+
 # Install all dependencies (including dev tools)
 uv sync --all-packages
 
-# Install pre-commit hooks
+# Install pre-commit hooks (a configuração fica na raiz: .pre-commit-config.yaml)
 uv run pre-commit install
 
 # Verify your setup
 uv run pytest
 uv run ruff check .
 uv run mypy packages/ mcp/ apps/
+```
+
+Rust (a partir da raiz do repositório):
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+scripts/check-kit-independence.sh
 ```
 
 ---
@@ -44,12 +70,14 @@ uv run mypy packages/ mcp/ apps/
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a detailed explanation. Key directories:
 
 ```
-packages/     # Core Python packages
-mcp/          # MCP server implementations
-apps/         # CLI and Web applications
-tests/        # Test suite
-docs/         # Documentation
-examples/     # Usage examples
+.legacy-python/packages/   # Core Python packages (legado)
+.legacy-python/mcp/        # MCP server implementations (legado)
+.legacy-python/apps/       # CLI and Web applications (legado)
+.legacy-python/tests/      # Test suite do legado
+crates/                    # Cargo workspace (Rust): kit-* genéricos e chieko-* de domínio
+tests/golden/              # Corpus de paridade Python x Rust
+docs/                      # Documentation
+.legacy-python/examples/   # Usage examples (legado)
 ```
 
 ---
@@ -73,12 +101,13 @@ examples/     # Usage examples
 
 2. Make your changes. Follow the [code style](#code-style) guidelines.
 
-3. Write or update tests:
+3. Write or update tests (Python legado: dentro de `.legacy-python/`):
    ```bash
+   cd .legacy-python
    uv run pytest tests/
    ```
 
-4. Lint and type-check:
+4. Lint and type-check (Python legado: dentro de `.legacy-python/`):
    ```bash
    uv run ruff check . --fix
    uv run ruff format .
@@ -129,6 +158,8 @@ async def search(self, query: str, limit: int = 10) -> list[KnowledgeItem]:
 
 ### Running Tests
 
+Python (legado), dentro de `.legacy-python/`:
+
 ```bash
 # All tests
 uv run pytest
@@ -140,10 +171,12 @@ uv run pytest tests/unit/test_models.py -v
 uv run pytest --cov=packages --cov-report=html
 ```
 
+Rust, a partir da raiz: `cargo test --workspace --locked`.
+
 ### Writing Tests
 
-- Place unit tests in `tests/unit/`
-- Place integration tests in `tests/integration/`
+- Place unit tests in `.legacy-python/tests/unit/`
+- Place integration tests in `.legacy-python/tests/integration/`
 - Use `pytest-asyncio` for async tests
 - Use `tmp_path` fixture for filesystem tests
 - Mock external HTTP calls with `pytest-httpx` or `respx`
@@ -164,30 +197,35 @@ class TestKnowledgeItem:
 
 ## Adding a New MCP Server
 
-1. Create directory: `mcp/my-server/`
+Instruções para o legado Python (novos servidores devem ser pensados já para Rust, ver
+[`crates/README.md`](crates/README.md)):
+
+1. Create directory: `.legacy-python/mcp/my-server/`
 2. Add `pyproject.toml` with `name = "chieko-my-server"`
-3. Create package: `mcp/my-server/chieko_my_server/`
+3. Create package: `.legacy-python/mcp/my-server/chieko_my_server/`
 4. Add `server.py` with `create_server()` and `main()` functions
 5. Register tools via `@server.list_tools()` and `@server.call_tool()`
-6. Add the package to the workspace in root `pyproject.toml`
+6. Add the package to the workspace in `.legacy-python/pyproject.toml`
 7. Add tests and update documentation
 
 Per [ADR-001](docs/adr/ADR-001-modular-platform-architecture.md), keep each server within a budget
 of ~10-20 tools — past that, agent tool-selection quality measurably degrades. This is enforced by
-`tests/integration/test_mcp_tool_budget.py`, which runs automatically for any server placed under
-`mcp/`. If a server's tool surface is approaching the budget, split it into a new server instead of
-growing past the limit.
+`.legacy-python/tests/integration/test_mcp_tool_budget.py`, which runs automatically for any server
+placed under `.legacy-python/mcp/`. If a server's tool surface is approaching the budget, split it
+into a new server instead of growing past the limit.
 
 ---
 
 ## Adding a New Package
 
-1. Create directory: `packages/my-package/`
+Instruções para o legado Python:
+
+1. Create directory: `.legacy-python/packages/my-package/`
 2. Add `pyproject.toml` with `name = "chieko-my-package"`
-3. Create package: `packages/my-package/chieko_my_package/`
+3. Create package: `.legacy-python/packages/my-package/chieko_my_package/`
 4. Implement the relevant interface from `chieko_core.interfaces`
-5. Register in root `pyproject.toml` workspace members
-6. Add tests in `tests/`
+5. Register in `.legacy-python/pyproject.toml` workspace members
+6. Add tests in `.legacy-python/tests/`
 
 ---
 

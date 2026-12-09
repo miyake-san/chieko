@@ -7,11 +7,12 @@
 > **Chieko** (知恵庫, "Wisdom Vault") is an open-source, AI-powered Research Operating System built on the [Model Context Protocol (MCP)](https://modelcontextprotocol.io). It helps AI agents collect, organize, search, synthesize, and reuse knowledge across research sessions.
 
 > [!WARNING]
-> **Migração Python → Rust em andamento (fase de planejamento).** O código Python foi movido para
-> [`.legacy-python/`](.legacy-python/) (temporário, será apagado ao fim da migração) e **ainda não há código Rust**.
-> Comece por [`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md)
-> (arquitetura em Mermaid, validação das pesquisas, propostas de ADR 007–015) e por [`MEMORY.md`](MEMORY.md).
-> Os comandos `uv run ...` abaixo valem para o legado: rode-os dentro de `.legacy-python/`.
+> **Migração em andamento: Python (`.legacy-python/`) → Rust (`crates/`).** O código Python foi movido para
+> [`.legacy-python/`](.legacy-python/) (temporário, será apagado ao fim da migração) e o Cargo workspace
+> em [`crates/`](crates/README.md) o reescreve em Rust. Comece por
+> [`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md)
+> (arquitetura em Mermaid, validação das pesquisas, propostas de ADR 007–015) e por [`MEMORY.md`](MEMORY.md)
+> (estado atual). Os comandos `uv run ...` abaixo valem para o legado: rode-os dentro de `.legacy-python/`.
 
 ---
 
@@ -36,15 +37,16 @@ Chieko is a **modular knowledge platform** designed from the ground up for AI-fi
 ```
 chieko/
 ├── .legacy-python/   # Python legado (packages/ mcp/ apps/ tests/ pyproject.toml) — apagar na Fase 7
-├── crates/           # (futuro) Cargo workspace
+├── crates/           # Cargo workspace (Rust): kit-* genéricos e chieko-* de domínio
+├── tests/golden/     # corpus de paridade Python x Rust
 ├── docs/             # adr/ · research/ · rust-migration/
 └── MEMORY.md         # estado e handoffs da migração
 ```
 
-Estrutura do legado:
+Estrutura do legado (os caminhos abaixo são relativos a `.legacy-python/`):
 
 ```
-chieko/
+.legacy-python/
 ├── packages/
 │   ├── core/              # Base models, interfaces, config
 │   ├── knowledge-base/    # Markdown storage + SQLite FTS
@@ -91,6 +93,9 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 git clone https://github.com/miyake-san/chieko.git
 cd chieko
 
+# Python legado: entre em .legacy-python/
+cd .legacy-python
+
 # Install all workspace dependencies
 uv sync --all-packages
 
@@ -123,18 +128,18 @@ uv run chieko research report <session-id>
 
 ### For GitHub Copilot
 
-Add to `.vscode/settings.json`:
+Add to `.vscode/settings.json` (legado Python: o `uv` precisa rodar dentro de `.legacy-python/`):
 
 ```json
 {
   "github.copilot.chat.mcp.servers": {
     "chieko-knowledge": {
       "command": "uv",
-      "args": ["run", "chieko-knowledge-server"]
+      "args": ["--directory", ".legacy-python", "run", "chieko-knowledge-server"]
     },
     "chieko-research": {
       "command": "uv",
-      "args": ["run", "chieko-research-server"]
+      "args": ["--directory", ".legacy-python", "run", "chieko-research-server"]
     }
   }
 }
@@ -149,11 +154,11 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
   "mcpServers": {
     "chieko-knowledge": {
       "command": "uv",
-      "args": ["--directory", "/path/to/chieko", "run", "chieko-knowledge-server"]
+      "args": ["--directory", "/path/to/chieko/.legacy-python", "run", "chieko-knowledge-server"]
     },
     "chieko-research": {
       "command": "uv",
-      "args": ["--directory", "/path/to/chieko", "run", "chieko-research-server"]
+      "args": ["--directory", "/path/to/chieko/.legacy-python", "run", "chieko-research-server"]
     }
   }
 }
@@ -220,7 +225,11 @@ Chieko is configured via environment variables (prefix `CHIEKO_`):
 
 ## 🧪 Development
 
+Python (legado), dentro de `.legacy-python/`; para o Rust veja [`crates/README.md`](crates/README.md).
+
 ```bash
+cd .legacy-python
+
 # Install dev dependencies
 uv sync --all-packages
 
@@ -249,7 +258,9 @@ uv run pre-commit install
 - [docs/adr/](docs/adr/README.md) — Architecture Decision Records (ADRs) for foundational design decisions
 - [CONTRIBUTING.md](CONTRIBUTING.md) — How to contribute to Chieko
 - [ROADMAP.md](ROADMAP.md) — Project roadmap and phases
-- [examples/](examples/) — Usage examples and workflow demos
+- [.legacy-python/examples/](.legacy-python/examples/) — Usage examples and workflow demos (legado)
+- [examples/copilot/](examples/copilot/README.md) — Copilot usage example
+- [crates/](crates/README.md) — Cargo workspace (Rust)
 
 ---
 

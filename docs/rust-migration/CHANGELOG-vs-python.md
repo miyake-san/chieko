@@ -46,6 +46,10 @@ Legenda de **Tipo**: 🔒 segurança · 🛠 correção de bug · ✨ melhoria �
 | — | ⚠️ | caminho negado volta como texto comum | volta com `isError: true` | `mcp-filesystem`, `mcp-obsidian` |
 | WEB-3 | 🛠 | busca com sintaxe FTS inválida → 500 | nunca 500 (query sanitizada) | `chieko-web` |
 | WEB-4 | 🛠 | `limit`/`offset` sem validação | `limit` 1..=100, `offset` ≥ 0 → 422 `{"detail": "..."}` (texto simples, não a lista do Pydantic) | `chieko-web` |
+| FMT-1 | ✨ | frontmatter do `python-frontmatter`: aspas simples, UUID e chaves como escalares, sem `\n` final | emissor próprio: aspas duplas, strings ambíguas (datas, UUID, palavras YAML 1.1 como `yes`/`n`) **sempre** entre aspas, chaves ordenadas, `\n` final. **Decidido pelo dono em 2026-12-09** (antes `FINDING-2`) | `kit-frontmatter` |
+| FMT-2 | ✨ | cada entrada de `sources` no `.md` guarda só `title` e `url`; ao ler, gera `id` e `accessed_at` novos a cada vez (KB-5) | grava também `id`, `source_type` e `accessed_at` (formato **aditivo**: o Python ignora os campos a mais). **Decidido pelo dono em 2026-12-09** (antes `FINDING-1`) | `chieko-store::markdown` |
+
+> **Contrato de armazenamento:** o `.md` do Rust **não** precisa ser byte a byte igual ao do Python; o contrato é de *equivalência semântica* (mesmas chaves de topo, mesmos valores; só `sources` pode ter os 3 campos a mais). Verificado nos dois sentidos com o código legado real: Rust escreve → `MarkdownStorage.load` do Python lê; Python escreve → `chieko reindex` e `search` do Rust encontram. Testes: `crates/parity-tests` (`markdown_storage_is_semantically_equal_*`).
 
 ## CLI
 
