@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4cac6568d8561277102b178d28b8ac9c24fd1b5ade8acf0e734a819e7a504107 # shrinks to mut ctx = RouteContext { task: Quick, privacy: Any, estimated_input_tokens: 0, max_output_tokens: 0, budget_remaining_micros: None, max_latency_ms: None, required_capabilities: {}, candidates: [], cooldowns: [], history: [AttemptRecord { candidate_id: "a", error: Contract, retry_after_ms: None }], now_ms: 0 }
+cc a6222ae8f2945b0e8d7d76dfdc8dbca32f6d04e122b5cbda56508c89b22108a6 # shrinks to ctx = RouteContext { task: Quick, privacy: Any, estimated_input_tokens: 4203, max_output_tokens: 1839, budget_remaining_micros: Some(0), max_latency_ms: None, required_capabilities: {}, candidates: [], cooldowns: [], history: [], now_ms: 0 }
+cc 978e96cbff3332b79d93ed5eafae7cd52ac7d93e7b12b6e73ad907c6402d03c8 # shrinks to ctx = RouteContext { task: Quick, privacy: Any, estimated_input_tokens: 0, max_output_tokens: 906, budget_remaining_micros: Some(0), max_latency_ms: None, required_capabilities: {}, candidates: [ModelCandidate { id: "a", provider: "p", model: "m", locality: Local, priority: 0, context_window: 1000, input_cost_per_1k_micros: 0, output_cost_per_1k_micros: 1, latency_p95_ms: 0, tasks: {}, capabilities: {}, enabled: false }, ModelCandidate { id: "a", provider: "p", model: "m", locality: Local, priority: 0, context_window: 1000, input_cost_per_1k_micros: 0, output_cost_per_1k_micros: 1, latency_p95_ms: 0, tasks: {}, capabilities: {}, enabled: true }], cooldowns: [], history: [], now_ms: 0 }, seed = 2351555469148182763

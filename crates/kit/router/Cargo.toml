@@ -1,0 +1,22 @@
+[package]
+name = "kit-router"
+description = "Roteador de LLM puro e determinístico (regras, privacidade, orçamento, cooldown, fallback limitado) e avaliação híbrida (checagens programáticas + contrato de judge com JSON estrito). Zero I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["llm", "router", "fallback", "evaluation", "agents"]
+categories = ["algorithms"]
+
+[dependencies]
+backon = { version = "1.7", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+proptest = "1.12"
+
+[lints]
+workspace = true
