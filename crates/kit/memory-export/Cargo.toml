@@ -1,0 +1,29 @@
+[package]
+name = "kit-memory-export"
+description = "Exportadores de memória portáteis (OKF v0.3, Agent Skill, Brief) a partir de projeção pura do event log."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["memory", "export", "okf", "agent-skills", "deterministic"]
+categories = ["data-structures", "text-processing"]
+
+[dependencies]
+chrono.workspace = true
+crc32fast = "1.4"
+rand = "0.9"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+# YAML 1.2 com escape de strings ambíguas (usado pelo kit-frontmatter internamente)
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
