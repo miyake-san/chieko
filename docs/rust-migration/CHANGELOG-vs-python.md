@@ -1,12 +1,12 @@
 # Rust vs. Python — mudanças deliberadas
 
-> Estado: scaffold de 2026-12-09. Cada linha é um desvio **intencional** do comportamento do
+> Estado: atualizado em 2026-12-09. Cada linha é um desvio **intencional** do comportamento do
 > `.legacy-python/` (o "oráculo"). Os IDs vêm dos handoffs `03/05/07/08`; o mesmo ID aparece em
 > comentários e nomes de teste no código (`grep -rn "MCP-1" crates`).
 >
-> ⚠️ **Verificação:** os testes Rust confirmam o comportamento *novo*. O comportamento *antigo* foi
-> lido do código Python, **não executado** (não existe golden corpus). Onde o handoff marca 🔶, a
-> descrição do comportamento antigo segue inferida.
+> ⚠️ **Verificação:** o corpus `tests/golden/` (48 casos) já valida paridade com o Python real;
+> após o hotfix de segurança no legado (tarefa 0.8), MCP-1/2/3, WEB-1 e RE-7/8 também passaram
+> a ser protegidos em `.legacy-python/`. Itens novos sem cobertura golden seguem indicados nos relatórios.
 
 Legenda de **Tipo**: 🔒 segurança · 🛠 correção de bug · ✨ melhoria · ⚠️ muda contrato (quebra quem dependia do antigo).
 
@@ -25,6 +25,7 @@ Legenda de **Tipo**: 🔒 segurança · 🛠 correção de bug · ✨ melhoria �
 | MCP-10 | 🔒 | `read_file` sem limite | corte em 1 MB (`MAX_READ_BYTES`) | `mcp-filesystem` |
 | MCP-8 | 🔒 | `search_vault` expõe caminho absoluto do host | caminho relativo ao vault | `mcp-obsidian` |
 | WEB-2 | 🔒 | corpo sem limite | `DefaultBodyLimit` de 1 MiB → 413 | `chieko-web` |
+| WEB-5 | 🔒 ⚠️ | sem checagem de `Host`/`Origin` em loopback | `HostGuard` ligado por padrão em loopback (`localhost`/`127.0.0.1`/`::1` → 403 se forjado; `CHIEKO_WEB_ALLOWED_HOSTS` configura, `*` desliga) | `chieko-web` |
 
 ## Corretude e dados
 

@@ -40,8 +40,12 @@ tables. Implemented in `kit-frontmatter`, `chieko-store` (vault, FTS, sessions, 
 ### Constraints
 
 - **C1.** Python does not use WAL; two concurrent writers on one DB are forbidden (cut over per server).
-- **C2.** The YAML backend (`serde_yaml_ng`) is provisional until the parser spike (handoff-03 D-kb-4)
-  compares `serde_yaml_ng`, `serde_norway` and `saphyr` on the frontmatter suite.
+- **C2.** The YAML backend (`serde_yaml_ng`) was provisional until Spike 0.6
+  (`docs/rust-migration/parallel/spikes-report.md`, `fd4c176`). The spike measured `serde_yaml_ng`
+  `0.10.0`, `serde_norway` `0.9.42`, and `saphyr` `0.4.1` across 47 cases + depth stress tests and
+  recommends **keeping `serde_yaml_ng 0.10`** (`saphyr` suffers `SIGABRT` stack overflow on block
+  nesting ≥ 10,000, while `serde_norway` behaves identically to `serde_yaml_ng`), provided
+  `kit-frontmatter` escapes `\u{2028}`/`\u{7f}` in `emit.rs`.
 - **C3.** No behaviour of the Python implementation may be asserted from reading the code alone:
   either a golden case runs it, or a recorded two-way run backs the claim (as with FMT-1/FMT-2).
 
@@ -139,7 +143,8 @@ cutover. B and C are future options for different products.
 
 1. Keep `kit-frontmatter` (tolerant read, deterministic write) and `chieko-store` as implemented.
 2. Resolve the two golden findings; record the outcome in `CHANGELOG-vs-python.md`.
-3. Run the YAML parser spike; pin the backend behind `kit-frontmatter`'s `yaml.rs` seam.
+3. ~~Run the YAML parser spike~~ **Done (`fd4c176`, `spikes-report.md`):** keep `serde_yaml_ng 0.10`
+   behind `kit-frontmatter/src/yaml.rs` and fix unescaped `\u{2028}`/`\u{2029}`/`\u{7f}` in `emit.rs`.
 4. Add the cross-read test (Rust↔Python) to CI while `.legacy-python/` exists.
 5. Document that sessions live only in the DB; add an export/backup command if desired.
 

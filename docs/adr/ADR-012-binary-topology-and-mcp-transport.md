@@ -189,8 +189,12 @@ but "do we want the dependency": the seam makes that reversible in both directio
    `instructions` in `DiscoverResult` remain unverified/omitted.
 3. Add tests: initialize per revision echoes the version; unknown version → newest supported; unknown
    method pre-initialize → `-32601`; `server/discover` shape; stdout cleanliness.
-4. Spike: run each server through Claude Desktop/Code, Copilot, Cursor; record the `protocolVersion`
-   each sends and whether it probes with `server/discover`. Run the same matrix against `rmcp` 3.13.
+4. **Spike (`fd4c176`, `spikes-report.md`):** local stdio matrix across all 5 revisions + edge
+   cases between `kit-mcp` and `rmcp` 3.13 completed (recommends keeping `kit-mcp`, 40 vs 76 crates in
+   normal tree, and reviewing `supportedVersions` / pre-`initialize` `tools/list`). **Remaining:**
+   run each server through real shipped clients (Claude Desktop/Code, Copilot, Cursor) following
+   `docs/rust-migration/passo-a-passo-verificacao-spikes.md` and record their `protocolVersion` /
+   probe behaviour.
 5. Decide A/B/C; record the outcome here and in `MEMORY.md`.
 
 ### Future Evolution Path
