@@ -1,0 +1,28 @@
+[package]
+name = "chieko-cli"
+description = "CLI do Chieko: knowledge add/search/list, research new/list/report, reindex."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "chieko"
+path = "src/main.rs"
+
+[dependencies]
+chieko-core.workspace = true
+chieko-research.workspace = true
+chieko-store.workspace = true
+chrono.workspace = true
+clap.workspace = true
+comfy-table.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

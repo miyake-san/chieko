@@ -1,0 +1,29 @@
+{
+  "id": "00000000-0000-4000-8000-000000000106",
+  "sources": [
+    {
+      "accessed_at": "2025-02-03T23:59:00+00:00",
+      "author": "Ada Lovelace",
+      "id": "00000000-0000-4000-8000-000000000107",
+      "published_at": "2024-06-01T00:00:00+00:00",
+      "title": "Alpha",
+      "url": "https://example.test/a"
+    },
+    {
+      "accessed_at": "2025-02-04T23:59:00+00:00",
+      "author": "Ada Byron",
+      "id": "00000000-0000-4000-8000-000000000108",
+      "published_at": "2024-06-01T00:00:00+00:00",
+      "title": "Beta",
+      "url": "https://example.test/b"
+    },
+    {
+      "accessed_at": "2025-02-05T23:59:00+00:00",
+      "author": "Grace Hopper",
+      "id": "00000000-0000-4000-8000-000000000109",
+      "published_at": "2023-01-01T00:00:00+00:00",
+      "title": "Gamma"
+    }
+  ],
+  "title": "Muitas fontes"
+}

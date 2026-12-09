@@ -1,0 +1,24 @@
+[package]
+name = "chieko-store"
+description = "Persistência do Chieko: vault Markdown (verdade) + índice SQLite WAL/FTS5 + sessões de pesquisa."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chieko-core.workspace = true
+chrono.workspace = true
+kit-frontmatter.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

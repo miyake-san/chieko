@@ -1,0 +1,38 @@
+[
+  {
+    "name": "add_knowledge",
+    "output": [
+      {
+        "text": "{\"id\": \"00000000-0000-4000-8000-000000000001\", \"title\": \"Conhecimento\"}",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "get_knowledge",
+    "output": [
+      {
+        "text": "{\"id\": \"00000000-0000-4000-8000-000000000001\", \"title\": \"Conhecimento\", \"content\": \"Conte\\u00fado MCP\", \"tags\": [\"rust\", \"mcp\"]}",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "search_knowledge",
+    "output": [
+      {
+        "text": "[{\"id\": \"00000000-0000-4000-8000-000000000001\", \"title\": \"Conhecimento\", \"summary\": \"Resumo\"}]",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "list_knowledge",
+    "output": [
+      {
+        "text": "[{\"id\": \"00000000-0000-4000-8000-000000000001\", \"title\": \"Conhecimento\"}]",
+        "type": "text"
+      }
+    ]
+  }
+]

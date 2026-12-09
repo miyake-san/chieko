@@ -1,0 +1,6 @@
+# Toolchain verificada localmente em 2026-12-09 (rustc/cargo 1.100.1).
+# MSRV real NÃO foi medido: não declare `rust-version` nos crates antes de testar com `cargo msrv`.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

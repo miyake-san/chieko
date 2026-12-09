@@ -1,0 +1,28 @@
+[package]
+name = "chieko-mcp-web-search"
+description = "Servidor MCP de leitura de páginas web (1 tool: fetch_page), com guarda SSRF."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "chieko-web-search-server"
+path = "src/main.rs"
+
+[dependencies]
+chieko-core.workspace = true
+# Depende de web-fetch e NÃO de research/store (corta a dependência artificial do Python).
+chieko-research.workspace = true
+chrono.workspace = true
+kit-mcp.workspace = true
+kit-web-fetch.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[dev-dependencies]
+url.workspace = true
+
+[lints]
+workspace = true

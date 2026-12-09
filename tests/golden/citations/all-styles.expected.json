@@ -1,0 +1,11 @@
+{
+  "apa": "## References\n\n1. Steve Klabnik (2023). *Rust Book*. Retrieved from https://doc.rust-lang.org/book/\n2. Unknown (n.d.). *Sem Autor*.\n3. Steve Outra (2023). *Colisão*.",
+  "keys": [
+    "steve_2023",
+    "sem",
+    "steve_2023_2"
+  ],
+  "plain": "## References\n\n1. Rust Book <https://doc.rust-lang.org/book/>\n2. Sem Autor\n3. Colisão",
+  "source_count": 3,
+  "unknown_style": "## References\n\n1. Rust Book <https://doc.rust-lang.org/book/>\n2. Sem Autor\n3. Colisão"
+}

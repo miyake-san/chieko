@@ -1,0 +1,28 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "description": "Descrição",
+        "title": "Sessão"
+      },
+      "name": "create_research_session"
+    },
+    {
+      "arguments": {
+        "note": "Nota fixa",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "name": "add_research_note"
+    },
+    {
+      "arguments": {},
+      "name": "list_research_sessions"
+    },
+    {
+      "arguments": {
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "name": "generate_research_report"
+    }
+  ]
+}

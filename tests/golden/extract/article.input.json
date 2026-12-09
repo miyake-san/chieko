@@ -1,0 +1,4 @@
+{
+  "html": "\n                    <html><head><title> Artigo </title>\n                    <meta name=\"author\" content=\"Ada Lovelace\"></head>\n                    <body><nav>menu</nav><article><h1>Olá</h1>\n                    <p>Texto principal.</p><script>ignore()</script>\n                    <style>.x{}</style><footer>fim</footer></article></body></html>\n                ",
+  "url": "https://example.test/article"
+}

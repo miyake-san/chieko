@@ -1,0 +1,21 @@
+{
+  "sources": [
+    {
+      "author": "Steve Klabnik",
+      "id": "00000000-0000-4000-8000-000000000201",
+      "published_at": "2023-06-01T00:00:00+00:00",
+      "title": "Rust Book",
+      "url": "https://doc.rust-lang.org/book/"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000202",
+      "title": "Sem Autor"
+    },
+    {
+      "author": "Steve Outra",
+      "id": "00000000-0000-4000-8000-000000000203",
+      "published_at": "2023-06-01T00:00:00+00:00",
+      "title": "Colisão"
+    }
+  ]
+}

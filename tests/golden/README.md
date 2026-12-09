@@ -1,0 +1,46 @@
+# Golden corpus da migração Python → Rust
+
+Este diretório contém saídas reais do código em `.legacy-python/`. O legado é somente leitura e o
+`MANIFEST.json` fixa o `git rev-parse HEAD`, o SHA-256 de `.legacy-python/uv.lock`, a data de geração e
+o contrato de cada caso.
+
+## Regenerar
+
+Na raiz do repositório:
+
+```bash
+cd .legacy-python
+uv sync --frozen
+cd ..
+uv run --project .legacy-python python scripts/golden/generate.py
+```
+
+O gerador fixa UUIDs e o relógio em `2025-03-09T14:05:59+00:00`. Portas HTTP e diretórios temporários
+usados apenas pelo caso MCP são substituídos por marcadores (`<LOCAL_WEB_SERVER>` e `<VAULT>`), para que
+duas execuções não dependam do sistema de arquivos local. As chamadas MCP são feitas diretamente nos
+handlers Python reais; um shim em memória registra os decorators antigos, pois o lock atual instala
+`mcp==2.0.0`, cuja API de decorators não existe mais. O shim não altera `.legacy-python/`.
+
+Verifique a reprodutibilidade com:
+
+```bash
+uv run --project .legacy-python python scripts/golden/generate.py
+git diff --exit-code -- tests/golden
+```
+
+O campo `generated_at` existente é preservado para que regenerações posteriores continuem byte a byte
+reprodutíveis; altere-o conscientemente apenas ao iniciar uma nova versão do corpus.
+
+## Paridade Rust
+
+```bash
+export CARGO_TARGET_DIR=target-golden
+cargo test -p parity-tests
+cargo fmt -p parity-tests
+cargo clippy -p parity-tests --all-targets -- -D warnings
+```
+
+Casos `identical` comparam a representação Rust com a saída Python. Casos `diverges:<ID>` afirmam o
+comportamento Rust descrito em `docs/rust-migration/CHANGELOG-vs-python.md`. Divergências inesperadas
+ficam em `FINDINGS.md` e têm teste ignorado com o identificador do finding, nunca uma expectativa Python
+alterada à mão.

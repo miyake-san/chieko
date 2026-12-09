@@ -1,0 +1,127 @@
+{
+  "cases": [
+    {
+      "area": "report",
+      "case": "session-empty",
+      "expect": "identical",
+      "expected": "report/session-empty.expected.json",
+      "input": "report/session-empty.input.json"
+    },
+    {
+      "area": "report",
+      "case": "session-notes",
+      "expect": "identical",
+      "expected": "report/session-notes.expected.json",
+      "input": "report/session-notes.input.json"
+    },
+    {
+      "area": "report",
+      "case": "session-unicode",
+      "expect": "identical",
+      "expected": "report/session-unicode.expected.json",
+      "input": "report/session-unicode.input.json"
+    },
+    {
+      "area": "report",
+      "case": "session-author-spaces",
+      "expect": "diverges:RE-12",
+      "expected": "report/session-author-spaces.expected.json",
+      "input": "report/session-author-spaces.input.json"
+    },
+    {
+      "area": "report",
+      "case": "session-many-sources",
+      "expect": "identical",
+      "expected": "report/session-many-sources.expected.json",
+      "input": "report/session-many-sources.input.json"
+    },
+    {
+      "area": "citations",
+      "case": "all-styles",
+      "expect": "identical",
+      "expected": "citations/all-styles.expected.json",
+      "input": "citations/all-styles.input.json"
+    },
+    {
+      "area": "markdown",
+      "case": "without-summary-tags-sources",
+      "expect": "identical",
+      "expected": "markdown/without-summary-tags-sources.expected.json",
+      "input": "markdown/without-summary-tags-sources.input.json"
+    },
+    {
+      "area": "markdown",
+      "case": "with-summary-tags-sources",
+      "expect": "identical",
+      "expected": "markdown/with-summary-tags-sources.expected.json",
+      "input": "markdown/with-summary-tags-sources.input.json"
+    },
+    {
+      "area": "extract",
+      "case": "article",
+      "expect": "identical",
+      "expected": "extract/article.expected.json",
+      "input": "extract/article.input.json"
+    },
+    {
+      "area": "extract",
+      "case": "without-main",
+      "expect": "identical",
+      "expected": "extract/without-main.expected.json",
+      "input": "extract/without-main.input.json"
+    },
+    {
+      "area": "extract",
+      "case": "fragment-without-body",
+      "expect": "diverges:RE-11",
+      "expected": "extract/fragment-without-body.expected.json",
+      "input": "extract/fragment-without-body.input.json"
+    },
+    {
+      "area": "extract",
+      "case": "dropped-elements",
+      "expect": "identical",
+      "expected": "extract/dropped-elements.expected.json",
+      "input": "extract/dropped-elements.input.json"
+    },
+    {
+      "area": "mcp",
+      "case": "knowledge",
+      "expect": "identical",
+      "expected": "mcp/knowledge.expected.json",
+      "input": "mcp/knowledge.input.json"
+    },
+    {
+      "area": "mcp",
+      "case": "research",
+      "expect": "identical",
+      "expected": "mcp/research.expected.json",
+      "input": "mcp/research.input.json"
+    },
+    {
+      "area": "mcp",
+      "case": "web-search",
+      "expect": "identical",
+      "expected": "mcp/web-search.expected.json",
+      "input": "mcp/web-search.input.json"
+    },
+    {
+      "area": "mcp",
+      "case": "filesystem",
+      "expect": "identical",
+      "expected": "mcp/filesystem.expected.json",
+      "input": "mcp/filesystem.input.json"
+    },
+    {
+      "area": "mcp",
+      "case": "obsidian",
+      "expect": "diverges:MCP-8",
+      "expected": "mcp/obsidian.expected.json",
+      "input": "mcp/obsidian.input.json"
+    }
+  ],
+  "format": 1,
+  "generated_at": "2026-12-09",
+  "git_head": "01c09c88f24dd657ffc0cc87f2f57b11e29c746f",
+  "legacy_uv_lock_sha256": "c9436b963cdb2f773039b0f94e1afec000ec15c3fcee662f5ef5e70e731b8954"
+}

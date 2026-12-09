@@ -1,0 +1,47 @@
+[
+  {
+    "name": "write_file",
+    "output": [
+      {
+        "text": "Written 4 bytes.",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "read_file",
+    "output": [
+      {
+        "text": "Olá",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "list_files",
+    "output": [
+      {
+        "text": "[{\"name\": \"note.txt\", \"type\": \"file\", \"size\": 4}]",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "delete_file",
+    "output": [
+      {
+        "text": "Deleted 'note.txt'.",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "list_files",
+    "output": [
+      {
+        "text": "[]",
+        "type": "text"
+      }
+    ]
+  }
+]

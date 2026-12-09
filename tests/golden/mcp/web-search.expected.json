@@ -1,0 +1,11 @@
+[
+  {
+    "name": "fetch_page",
+    "output": [
+      {
+        "text": "{\"title\": \"Servidor local\", \"url\": \"<LOCAL_WEB_SERVER>/article\", \"author\": null, \"content\": \"Conteudo local\", \"accessed_at\": \"2025-03-09T14:05:59+00:00\"}",
+        "type": "text"
+      }
+    ]
+  }
+]

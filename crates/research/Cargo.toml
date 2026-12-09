@@ -1,0 +1,25 @@
+[package]
+name = "chieko-research"
+description = "Pesquisa: citações, relatório Markdown (relógio injetável) e coleta de fontes sobre kit-web-fetch."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chieko-core.workspace = true
+chrono.workspace = true
+indexmap.workspace = true
+kit-fsm.workspace = true
+kit-web-fetch.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

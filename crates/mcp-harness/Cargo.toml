@@ -1,0 +1,32 @@
+[package]
+name = "chieko-mcp-harness"
+description = "Servidor MCP do modo harness: o agente faz busca e LLM; o servidor dirige a máquina de pesquisa (3 tools)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "chieko-harness-server"
+path = "src/main.rs"
+
+[dependencies]
+chieko-core.workspace = true
+chieko-executor.workspace = true
+chieko-research.workspace = true
+chieko-store.workspace = true
+chrono.workspace = true
+kit-fsm.workspace = true
+kit-mcp.workspace = true
+kit-web-fetch.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync"] }
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

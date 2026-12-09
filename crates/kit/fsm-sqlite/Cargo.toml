@@ -1,0 +1,23 @@
+[package]
+name = "kit-fsm-sqlite"
+description = "Backend SQLite (WAL) para o log de eventos do kit-fsm: append concorrente, replay e introspecção."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["state-machine", "event-sourcing", "sqlite", "sans-io"]
+categories = ["database"]
+
+[dependencies]
+# Todas as dependências vêm de [workspace.dependencies] (nenhuma entrada nova no workspace).
+# `rusqlite` traz `bundled` e a mesma versão usada por `chieko-store`.
+kit-fsm.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "parity-tests"
+description = "Testes de paridade Rust contra o corpus golden do legado Python."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+chieko-core = { path = "../core" }
+chieko-mcp-filesystem = { path = "../mcp-filesystem" }
+chieko-mcp-knowledge = { path = "../mcp-knowledge" }
+chieko-mcp-obsidian = { path = "../mcp-obsidian" }
+chieko-mcp-research = { path = "../mcp-research" }
+chieko-mcp-web-search = { path = "../mcp-web-search" }
+chieko-research = { path = "../research" }
+chieko-store = { path = "../store" }
+kit-frontmatter = { path = "../kit/frontmatter" }
+kit-mcp = { path = "../kit/mcp" }
+kit-web-fetch = { path = "../kit/web-fetch" }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+url = "2"
+
+[lints]
+workspace = true

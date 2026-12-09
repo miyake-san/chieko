@@ -1,0 +1,4 @@
+{
+  "html": "<body><header>header</header><main><nav>nav</nav><p>A</p><div><style>x</style>B</div><footer>footer</footer></main></body>",
+  "url": "https://example.test/dropped"
+}

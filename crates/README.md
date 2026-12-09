@@ -1,0 +1,54 @@
+# Crates
+
+Workspace Cargo em duas camadas. A regra é verificada em CI por
+[`scripts/check-kit-independence.sh`](../scripts/check-kit-independence.sh).
+
+```
+kit-*      genéricos, sem conhecer o Chieko  → reaproveitáveis em qualquer projeto
+chieko-*   domínio e binários                → dependem do kit, nunca o contrário
+```
+
+## Kit (reutilizável)
+
+| Crate | Para que serve | Dependências notáveis |
+|---|---|---|
+| `kit-safe-path` | `safe_join(root, rel)`: junta caminho sem escapar da raiz (`..`, absoluto, symlink, NUL) | — |
+| `kit-frontmatter` | Lê/escreve Markdown com frontmatter YAML (leitura tolerante, escrita determinística) | `serde_yaml_ng` (isolado em `yaml.rs`) |
+| `kit-web-fetch` | HTTP com defesa SSRF (IP privado/metadata, DNS filtrado, redirect revalidado, limite de bytes, só texto) + extração de HTML | `reqwest`, `scraper` |
+| `kit-mcp` | Servidor MCP stdio mínimo (JSON-RPC), tabela estática de tools, orçamento de tools, modo somente-leitura | `serde_json`, `tokio` |
+| `kit-fsm` | Máquina de estados *sans-IO*: `Machine::reduce`, log de eventos, replay, ids de efeito determinísticos | `sha2` |
+
+Para usar em outro projeto: `kit-x = { git = "…", path = "crates/kit/x" }` (ou copie o diretório;
+cada crate tem seu `Cargo.toml` e testes próprios).
+
+## Domínio
+
+| Crate | Papel |
+|---|---|
+| `chieko-core` | Modelos (`KnowledgeItem`, `ResearchSession`…), configuração por env, timestamps |
+| `chieko-store` | Cofre em Markdown (fonte da verdade) + índice SQLite/FTS5 + repositório de sessões |
+| `chieko-research` | Citações, relatório Markdown, coletor de fontes (genérico sobre `Fetcher`) e `ResearchMachine` (FSM de pesquisa sobre `kit-fsm`) |
+| `chieko-executor` | Driver da `ResearchMachine` em **modo harness**: o agente faz busca e LLM; o executor lê páginas (guard SSRF) e grava o relatório no cofre. Tarefas com `task_id` determinístico (idempotência após reinício) |
+
+## Binários
+
+| Crate | Binário |
+|---|---|
+| `chieko-mcp-knowledge` | `chieko-knowledge-server` |
+| `chieko-mcp-research` | `chieko-research-server` |
+| `chieko-mcp-web-search` | `chieko-web-search-server` |
+| `chieko-mcp-filesystem` | `chieko-filesystem-server` |
+| `chieko-mcp-obsidian` | `chieko-obsidian-server` |
+| `chieko-mcp-harness` | `chieko-harness-server` (3 tools: `research_start`/`research_next`/`research_submit`; log de eventos **em memória**) |
+| `chieko-cli` | `chieko` |
+| `chieko-web` | `chieko-web` (axum; `127.0.0.1:8080`; fora de loopback exige `CHIEKO_WEB_TOKEN`) |
+
+Cada servidor MCP é um `lib.rs` (tools + handler testável) mais um `main.rs` de poucas linhas.
+
+## Convenções
+
+- Traits com `async fn` nativo e genéricos (não `dyn`); I/O síncrono (SQLite) isolado com `spawn_blocking`.
+- `unsafe` proibido; `unwrap`/`expect`/`panic`/`print` só em testes (ver `clippy.toml`).
+- Mudanças deliberadas frente ao Python (MCP-1/2/3/4/6/8/10, WEB-1/2/3/4, KB-*, CLI-*) estão
+  listadas em [`docs/rust-migration/CHANGELOG-vs-python.md`](../docs/rust-migration/CHANGELOG-vs-python.md)
+  e referenciadas no código pelo ID do item.

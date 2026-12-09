@@ -1,0 +1,20 @@
+[package]
+name = "kit-frontmatter"
+description = "Markdown + frontmatter YAML tolerante: parse sem falhar em datas/tags 'à mão' e render seguro."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["markdown", "frontmatter", "yaml", "obsidian"]
+categories = ["parser-implementations", "text-processing"]
+
+[dependencies]
+regex.workspace = true
+serde_json.workspace = true
+# Escolha PROVISÓRIA (spike 0.6 do handoff 10 ainda pendente: serde_yaml_ng × serde_norway × saphyr).
+# O resto do crate só vê `serde_json::Value`; trocar o backend afeta apenas `yaml.rs`.
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

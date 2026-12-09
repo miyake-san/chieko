@@ -1,0 +1,22 @@
+[package]
+name = "kit-web-fetch"
+description = "Fetch HTTP seguro para agentes: guarda SSRF (DNS + redirects), teto de bytes e extração de texto HTML."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["http", "ssrf", "scraping", "agents"]
+categories = ["web-programming::http-client"]
+
+[dependencies]
+reqwest.workspace = true
+scraper.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+url.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
+
+[lints]
+workspace = true

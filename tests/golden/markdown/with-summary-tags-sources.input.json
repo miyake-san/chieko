@@ -1,0 +1,21 @@
+{
+  "content": "# Corpo\n\nVeja [[outra|nota]].",
+  "frontmatter": {
+    "author": "Ada",
+    "custom": "valor"
+  },
+  "id": "00000000-0000-4000-8000-000000000302",
+  "sources": [
+    {
+      "id": "00000000-0000-4000-8000-000000000303",
+      "title": "Fonte",
+      "url": "https://example.test/source"
+    }
+  ],
+  "summary": "Resumo.",
+  "tags": [
+    "rust",
+    "é"
+  ],
+  "title": "Nota completa"
+}

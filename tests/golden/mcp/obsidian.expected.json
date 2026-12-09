@@ -1,0 +1,38 @@
+[
+  {
+    "name": "write_vault_note",
+    "output": [
+      {
+        "text": "Written 'nota.md' to vault.",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "read_vault_note",
+    "output": [
+      {
+        "text": "{\"frontmatter\": {\"aliases\": [\"N\"], \"tags\": [\"rust\"], \"title\": \"Nota\"}, \"content\": \"Corpo [[outra]]\"}",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "search_vault",
+    "output": [
+      {
+        "text": "[{\"name\": \"nota.md\", \"path\": \"<VAULT>/nota.md\"}]",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "list_vault_notes",
+    "output": [
+      {
+        "text": "[{\"name\": \"nota.md\", \"size\": 62}]",
+        "type": "text"
+      }
+    ]
+  }
+]

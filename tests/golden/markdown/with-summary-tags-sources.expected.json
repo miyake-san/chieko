@@ -1,0 +1,4 @@
+{
+  "filename": "00000000-0000-4000-8000-000000000302.md",
+  "text": "---\nauthor: Ada\ncreated_at: '2025-03-09T14:05:59+00:00'\ncustom: valor\nid: 00000000-0000-4000-8000-000000000302\nsources:\n- title: Fonte\n  url: https://example.test/source\nsummary: Resumo.\ntags:\n- rust\n- é\ntitle: Nota completa\nupdated_at: '2025-03-09T14:05:59+00:00'\n---\n\n# Corpo\n\nVeja [[outra|nota]]."
+}

@@ -1,0 +1,34 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "aliases": [
+          "N"
+        ],
+        "content": "Corpo [[outra]]",
+        "filename": "nota.md",
+        "tags": [
+          "rust"
+        ],
+        "title": "Nota"
+      },
+      "name": "write_vault_note"
+    },
+    {
+      "arguments": {
+        "filename": "nota.md"
+      },
+      "name": "read_vault_note"
+    },
+    {
+      "arguments": {
+        "query": "corpo"
+      },
+      "name": "search_vault"
+    },
+    {
+      "arguments": {},
+      "name": "list_vault_notes"
+    }
+  ]
+}

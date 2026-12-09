@@ -1,0 +1,26 @@
+[package]
+name = "chieko-mcp-obsidian"
+description = "Servidor MCP de leitura/escrita de notas Obsidian (4 tools), com safe_join e frontmatter tolerante."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "chieko-obsidian-server"
+path = "src/main.rs"
+
+[dependencies]
+chieko-core.workspace = true
+kit-frontmatter.workspace = true
+kit-mcp.workspace = true
+kit-safe-path.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

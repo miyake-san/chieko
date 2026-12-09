@@ -1,0 +1,32 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "content": "Conteúdo MCP",
+        "summary": "Resumo",
+        "tags": [
+          "rust",
+          "mcp"
+        ],
+        "title": "Conhecimento"
+      },
+      "name": "add_knowledge"
+    },
+    {
+      "arguments": {
+        "item_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "name": "get_knowledge"
+    },
+    {
+      "arguments": {
+        "query": "MCP"
+      },
+      "name": "search_knowledge"
+    },
+    {
+      "arguments": {},
+      "name": "list_knowledge"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+[package]
+name = "kit-safe-path"
+description = "Join de caminhos confinado a uma raiz (anti path-traversal), sem dependências de domínio."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["path", "security", "sandbox"]
+categories = ["filesystem"]
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

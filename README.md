@@ -6,6 +6,13 @@
 
 > **Chieko** (知恵庫, "Wisdom Vault") is an open-source, AI-powered Research Operating System built on the [Model Context Protocol (MCP)](https://modelcontextprotocol.io). It helps AI agents collect, organize, search, synthesize, and reuse knowledge across research sessions.
 
+> [!WARNING]
+> **Migração Python → Rust em andamento (fase de planejamento).** O código Python foi movido para
+> [`.legacy-python/`](.legacy-python/) (temporário, será apagado ao fim da migração) e **ainda não há código Rust**.
+> Comece por [`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md)
+> (arquitetura em Mermaid, validação das pesquisas, propostas de ADR 007–015) e por [`MEMORY.md`](MEMORY.md).
+> Os comandos `uv run ...` abaixo valem para o legado: rode-os dentro de `.legacy-python/`.
+
 ---
 
 ## ✨ What is Chieko?
@@ -24,7 +31,17 @@ Chieko is a **modular knowledge platform** designed from the ground up for AI-fi
 
 ## 🏗️ Architecture
 
-Chieko is organized as a Python monorepo using [uv workspaces](https://docs.astral.sh/uv/concepts/workspaces/):
+**Legacy (Python, em `.legacy-python/`)** — monorepo [uv workspaces](https://docs.astral.sh/uv/concepts/workspaces/). **Alvo (Rust)**: Cargo workspace em `crates/`, ver o diagrama Mermaid em [`docs/rust-migration/00-iniciar-migracao-rust.md`](docs/rust-migration/00-iniciar-migracao-rust.md#1-arquitetura-alvo-rust).
+
+```
+chieko/
+├── .legacy-python/   # Python legado (packages/ mcp/ apps/ tests/ pyproject.toml) — apagar na Fase 7
+├── crates/           # (futuro) Cargo workspace
+├── docs/             # adr/ · research/ · rust-migration/
+└── MEMORY.md         # estado e handoffs da migração
+```
+
+Estrutura do legado:
 
 ```
 chieko/
@@ -63,7 +80,7 @@ alternative.
 
 ### Prerequisites
 
-- Python 3.13+
+- *(legado, dentro de `.legacy-python/`)* Python 3.13+
 - [uv](https://docs.astral.sh/uv/) package manager
 
 ```bash
@@ -225,6 +242,9 @@ uv run pre-commit install
 
 ## 📚 Documentation
 
+- [MEMORY.md](MEMORY.md) — Estado da migração e fluxo de handoffs
+- [docs/rust-migration/](docs/rust-migration/README.md) — Plano, handoffs 01–10 e propostas de ADR para Rust
+- [docs/research/](docs/research/README.md) — Pesquisas e validação
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture and design decisions
 - [docs/adr/](docs/adr/README.md) — Architecture Decision Records (ADRs) for foundational design decisions
 - [CONTRIBUTING.md](CONTRIBUTING.md) — How to contribute to Chieko

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "create_research_session",
+    "output": [
+      {
+        "text": "{\"session_id\": \"00000000-0000-4000-8000-000000000001\", \"title\": \"Sess\\u00e3o\"}",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "add_research_note",
+    "output": [
+      {
+        "text": "Note added to session 'Sessão'",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "list_research_sessions",
+    "output": [
+      {
+        "text": "[{\"id\": \"00000000-0000-4000-8000-000000000001\", \"title\": \"Sess\\u00e3o\", \"status\": \"active\", \"source_count\": 0}]",
+        "type": "text"
+      }
+    ]
+  },
+  {
+    "name": "generate_research_report",
+    "output": [
+      {
+        "text": "# Research Report: Sessão\n\n> Generated: 2025-03-09 14:05 UTC\n> Status: Active\n\n## Overview\n\nDescrição\n\n## Research Notes\n\n\n\n## 2025-03-09T14:05:59+00:00\nNota fixa\n\n\n---\n*Session ID: 00000000-0000-4000-8000-000000000001*",
+        "type": "text"
+      }
+    ]
+  }
+]
