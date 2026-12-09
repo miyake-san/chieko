@@ -119,6 +119,28 @@ This roadmap outlines the development phases for the Chieko platform.
 
 ---
 
+## Phase 6 — Hosted / Team Mode (HTTP + OAuth) 📋 Planned
+
+**Goal**: Serve the MCP servers to remote and team clients with real authentication, without
+giving up the local-first stdio default.
+
+> Hoje **fora do escopo**: o v1 é stdio-only e o `chieko-web` só tem token bearer em loopback
+> ([ADR-004](docs/adr/ADR-004-mcp-transport-and-agent-interoperability.md) adia HTTP + OAuth2/OIDC
+> "até haver demanda real"; [ADR-013](docs/adr/ADR-013-secure-by-default.md) R3). Entra no roadmap
+> a pedido do dono (2026-12-09); o gatilho de início e o escopo exato ainda precisam de decisão.
+
+### Milestones
+
+- [ ] Decide trigger and scope (ADR update to 004/012: when does HTTP/OAuth start?)
+- [ ] `AuthProvider` interface in the MCP layer (no-op locally; hosted mode without a real provider **fails closed at startup**)
+- [ ] Streamable-HTTP transport adapter (decide: `kit-mcp` extension or `rmcp` — see [ADR-012](docs/adr/ADR-012-binary-topology-and-mcp-transport.md) and `docs/rust-migration/parallel/spikes-report.md`: `rmcp` already offers HTTP/OAuth features, `kit-mcp` has neither)
+- [ ] One real OAuth2/OIDC provider, with token validation, scopes per tool and a read-only gate for mutating tools
+- [ ] Self-hosted deployment recipe (single container) as the default hosted path
+- [ ] Threat model and acceptance tests for the hosted mode (SSRF, multi-tenant vault isolation, token handling)
+- [ ] Client verification (Claude, Copilot, Cursor) against the hosted endpoint
+
+---
+
 ## Future Ideas (Backlog)
 
 - Browser extension for one-click source saving
