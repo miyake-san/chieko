@@ -57,14 +57,18 @@ proprietary or disallowed dependency with open alternatives:
 | [ADR-004](ADR-004-mcp-transport-and-agent-interoperability.md) | MCP Transport, Auth, and Cross-Agent Compatibility | Proposed |
 | [ADR-005](ADR-005-multi-agent-research-writing-orchestration.md) | Multi-Agent Orchestration for the Research-to-Writing Pipeline | Proposed |
 | [ADR-006](ADR-006-source-provenance-and-ingestion.md) | Source Provenance and Knowledge Ingestion Pipeline | Proposed |
-| [ADR-007](ADR-007-rewrite-platform-in-rust.md) | Rewrite the Chieko Platform in Rust (Incremental) — amends ADR-001 R4/C4 | Proposed |
+| [ADR-007](ADR-007-rewrite-platform-in-rust.md) | Rewrite the Chieko Platform in Rust (Incremental) — amends ADR-001 R4/C4 | Accepted |
+| [ADR-008](ADR-008-sans-io-research-core-fsm.md) | Sans-IO Research Core (Pure State Machine and Recorded Effects) | Proposed |
+| [ADR-009](ADR-009-llm-operating-mode-tool-first-and-byok.md) | LLM Operating Mode: Tool-First Harness Delegation Before BYOK | Proposed |
+| [ADR-010](ADR-010-durable-execution-and-event-log.md) | Durable Execution and Event Log Architecture (`SqliteEventStore` First) | Proposed |
 | [ADR-011](ADR-011-storage-data-contract-markdown-sqlite.md) | Storage Data Contract for the Rust Implementation | Proposed |
 | [ADR-012](ADR-012-binary-topology-and-mcp-transport.md) | Binary Topology and MCP Transport (`kit-mcp` vs `rmcp`) | Proposed |
 | [ADR-013](ADR-013-secure-by-default.md) | Secure-by-Default MCP Servers, Web API and Fetching | Proposed |
+| [ADR-014](ADR-014-llm-providers-router-and-judge.md) | LLM Provider Contract, Deterministic Router, and Rubric Judge | Proposed |
+| [ADR-015](ADR-015-exportable-memory-and-componentization.md) | Exportable Memory (OKF v0.3 / Skill / Brief) and Declarative Componentization | Proposed |
 
-> ADR-008..010, 014, 015 (sans-IO FSM, tool-first LLM mode, event log, providers/router/judge,
-> exportable memory) are summarized in `docs/rust-migration/00-iniciar-migracao-rust.md` §3 and are
-> **not yet written**; numbers 008–010 and 014–015 are reserved for them.
+> Per owner decision D7 (`sim`, 2026-12-09), Phase 6 (`ADR-008`–`ADR-010`, `ADR-014`, `ADR-015`) enters
+> the first Rust release; those ADRs must move to `Accepted` as their verification gates complete.
 >
 > **Review log — 2026-12-09:** ADR-012's protocol facts (current revision `2026-07-28`, no
 > `initialize`, `server/discover`, `-32022`, dual-era and stdio-probe rules) were re-checked against
@@ -92,6 +96,11 @@ ADR-002  Storage: Markdown-first vault + SQLite (system of record for everything
    |
 ADR-005  Orchestration: how research/writing workflows call ADR-001's servers and
          read/write ADR-002/ADR-003/ADR-006
+   |-- ADR-008  Sans-IO research FSM (`reduce` + recorded effects)
+   |-- ADR-009  LLM mode: tool-first (`research_next`/`research_submit`), then BYOK
+   |-- ADR-010  Durable execution and SQLite event log (`kit-fsm-sqlite`)
+   |-- ADR-014  LLM providers, deterministic `RoutePolicy`, and pointwise `RubricJudge`
+   `-- ADR-015  Pure log-projected memory export (OKF v0.3 / Skill / Brief) and KRM/KCL/WASM
 ```
 
 ## Status lifecycle
@@ -102,11 +111,11 @@ ADR-005  Orchestration: how research/writing workflows call ADR-001's servers an
 - **Superseded by ADR-XXX** — replaced by a later decision; the old record stays as history.
 - **Deprecated** — no longer applicable (e.g., the feature it governed was removed).
 
-All ADR-001 through ADR-013 records are `Proposed`: they are architectural recommendations for
-review, not yet implementation commitments. Moving any of them to `Accepted` should happen in the
-pull request that begins implementing it, per ADR-000's migration path. ADR-007 amends ADR-001 R4/C4,
-and that amendment takes effect **when ADR-007 is Accepted** — until then the older text is still the
-record and the amendment is the proposal.
+`ADR-000` and `ADR-007` are `Accepted` (so ADR-007's amendment to ADR-001 R4/C4 is active);
+`ADR-001` through `ADR-006` and `ADR-008` through `ADR-015` remain `Proposed`: they are
+architectural recommendations for review, not yet implementation commitments. Moving any of them to
+`Accepted` should happen in the pull request that begins implementing it, per ADR-000's migration
+path.
 
 ## Adding a new ADR
 

@@ -32,12 +32,14 @@ The protocol baseline is now **verified on the primary source** (2026-12-09,
 - `2026-07-28` also **removed** `ping`, `logging/setLevel` and `notifications/roots/list_changed`;
   log level travels per request in `_meta`.
 
-Consequence for this repository: `kit-mcp` is **legacy-era only**. It answers `initialize` (echoing
-the requested version, otherwise the newest it knows), `ping`, `tools/list` and `tools/call`, and its
-`SUPPORTED_PROTOCOLS` is `["2024-11-05", "2025-03-26", "2025-06-18"]` — `2025-11-25` is missing and
-`server/discover` does not exist. A modern client that probes would get `-32601` and (per the spec)
-fall back to `initialize`, so the servers probably still work with such clients, but that is
-**inferred from the spec, not observed**.
+Consequence for this repository: `kit-mcp` started legacy-era only, and in commit `39d3f5d`
+(`crates/kit/mcp/src/lib.rs`) was extended to **dual-era**: `SUPPORTED_PROTOCOLS` includes
+`["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]`, `MODERN_PROTOCOLS` is `["2026-07-28"]`,
+`server/discover` returns `{resultType, supportedVersions, capabilities, _meta.serverInfo}`, and
+per-request `_meta["io.modelcontextprotocol/protocolVersion"]` validates versions and returns
+`-32022` (`data.supported`/`data.requested`) on mismatch. Requests without `_meta` keep legacy
+handshake semantics, and unknown methods return `-32601`. What remains unverified is **client
+behaviour** against real shipped harnesses (Claude Desktop/Code, Copilot, Cursor).
 
 Earlier the same facts were recorded from web-search summaries
 (`docs/research/verificacao-fatos-externos.md`), with the primary pages *not* opened; that caveat is
@@ -56,7 +58,7 @@ crates: `kit-mcp` (static tool table, tool budget, read-only mode), five `chieko
 - **R2.** stdout carries only JSON-RPC; logs go to stderr.
 - **R3.** Accept clients that negotiate any of `2024-11-05`, `2025-03-26`, `2025-06-18`,
   `2025-11-25`: echo the requested version if supported, else answer with the newest supported one.
-  *(Partially implemented: `kit-mcp` is missing `2025-11-25`.)*
+  *(Implemented in `kit-mcp` in commit `39d3f5d`.)*
 - **R4.** A path to `2026-07-28` (stateless: `server/discover` returning `DiscoverResult`, per-request
   `_meta`, `-32022` for an unsupported version) must exist without rewriting the servers.
 - **R5.** Unknown methods before `initialize` get JSON-RPC `-32601`; the process never exits on them.
@@ -148,9 +150,13 @@ clients are covered per C3 (verified). **Operational Risks:** upstream breaking 
   same spike for both candidates. A fair comparison is *`kit-mcp` extended for dual-era* vs *`rmcp`
   with dual-era*, not *`rmcp` modern-only* vs *`kit-mcp`*.
 - **Binary count.** Six server binaries plus CLI plus web is eight release artifacts — a lot for one
-  maintainer; a single binary with subcommands would be simpler but breaks R1 (client configs) and
-  ADR-001's process-per-server fit. Keep separate binaries; reconsider if release friction hurts
-  (cargo-dist can bundle them).
+  maintainer; a single binary with subcommands would be simpler and aligns with one reading of the
+  owner's D6 answer (*"um único binário"* in `00-iniciar-migracao-rust.md` §3), whereas D3 in §5
+  still says `sim` for one binary per server. Note that a single multicall binary (e.g.
+  `chieko mcp <domain>` / `chieko web`) still satisfies ADR-001's process-per-server isolation when
+  invoked as separate subprocesses by MCP clients, while breaking R1's identical binary names.
+  Keep separate binaries for now unless the owner explicitly chooses multicall consolidation over R1;
+  reconsider if release friction hurts (cargo-dist can bundle them).
 - **Prior art in this repo:** the golden generator needed an in-memory shim because `mcp==2.0.0`
   changed its API — evidence that SDK churn is real on the Python side too, not an `rmcp`-only risk.
 
@@ -178,9 +184,9 @@ but "do we want the dependency": the seam makes that reversible in both directio
 1. ~~Confirm revisions and negotiation rules on the spec site~~ **Done 2026-12-09** on the primary
    source: current revision `2026-07-28`, `server/discover` mandatory for servers, `-32022`,
    dual-era rules, stdio probe/fallback.
-2. Add the missing pieces of R3/R4/R5: `2025-11-25` in `SUPPORTED_PROTOCOLS`; `server/discover`
-   returning `DiscoverResult` (`supportedVersions`, `capabilities`, `_meta.serverInfo`); version read
-   from `_meta` per request; `-32022` with `data.supported`; ignore unknown `_meta` keys.
+2. ~~Add the missing pieces of R3/R4/R5~~ **Implemented in `kit-mcp` (`39d3f5d`):** `2025-11-25`,
+   `server/discover`, per-request `_meta`, `-32022` with `data.supported`; `ttlMs`/`cacheScope`/
+   `instructions` in `DiscoverResult` remain unverified/omitted.
 3. Add tests: initialize per revision echoes the version; unknown version → newest supported; unknown
    method pre-initialize → `-32601`; `server/discover` shape; stdout cleanliness.
 4. Spike: run each server through Claude Desktop/Code, Copilot, Cursor; record the `protocolVersion`

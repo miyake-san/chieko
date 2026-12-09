@@ -4,22 +4,27 @@ Rewrite the Chieko Platform in Rust (Incremental, Strangler-Style)
 
 ## Status
 
-Proposed <!-- Moves to Accepted in the PR that formally starts Phase 1, after the owner confirms D1/D2 (strangler, same repo) and records the motivation and success criteria (D6) — see the owner-decision table in docs/rust-migration/00-iniciar-migracao-rust.md §5. Amends ADR-001 R4/C4. -->
+Accepted <!-- Accepted 2026-12-09 after owner confirmed D1 (strangler), D2 (same repo, crates/), D6 (motivation), and D7 (Phase 6 in first release) in docs/rust-migration/00-iniciar-migracao-rust.md. Amends ADR-001 R4/C4. -->
 
 ## Context
 
 ### Problem Statement
 
-The owner has decided to move Chieko from Python 3.13/`uv` to Rust. ADR-001 R4 and C4 say the
-opposite ("keep Python 3.13+/`uv`"), so the repository currently contradicts its own process
-(ADR-000): code is being written in a language no accepted ADR permits. We must record *how* the
-move happens, what it must preserve, and which evidence would make us stop.
+The owner has decided to move Chieko from Python 3.13/`uv` to Rust. ADR-001 R4 and C4 previously
+required keeping Python 3.13+/`uv`, so this ADR formally amends them to resolve the process gap
+(ADR-000) and record *how* the move happens, what it must preserve, and which evidence would make us
+revisit it.
 
-> **Open item (owner, D6):** the *motivation* is not recorded anywhere in the repository by the
-> owner. Candidate reasons from the migration handoffs — single static binary without Python/`uv`,
-> memory/type safety on a security-sensitive MCP surface, startup time, learning — are listed in the
-> Grill Me section and in the Justification, but are **not** attributed to the owner. Replace them
-> with the owner's own words before this ADR is accepted.
+**Owner motivation (D6, recorded 2026-12-09 in `docs/rust-migration/00-iniciar-migracao-rust.md`):**
+1. **Single binary** (*"um único binário"* — see the topology note in Grill Me and ADR-012 regarding
+   reconciliation with D3's per-server binaries).
+2. **Minimal failures via Rust's compiler strictness** (*"mínimo de falhas devido à rigidez com
+   que o Rust lida com o compilador"*).
+3. **Ecosystem gap**: no existing deep research OS/tool found in Rust (*"não achei nenhum deep
+   research em Rust"*).
+
+*(Numeric success criteria — e.g. startup latency or binary size targets — were not specified by
+the owner and remain optional.)*
 
 ### Architectural Context
 
@@ -49,8 +54,11 @@ and are enforced by semantic-equivalence assertions in `crates/parity-tests`.
 
 - **C1.** Single maintainer; two codebases may coexist only for a short, bounded period.
 - **C2.** Behaviour claims about the old code must come from the golden corpus, not from reading it.
-- **C3.** Features from ADR-005/006 (LLM workflows) are **out of scope** until parity is reached,
-  except where an already-written research document is being implemented under its own ADR.
+- **C3.** Per owner decision **D7 = `sim`** (`00-iniciar-migracao-rust.md` §5, 2026-12-09),
+  Phase 6 capabilities (FSM, event log, LLM adapter/router, exportable memory from
+  `docs/research/`) are **in scope for the first Rust release**, alongside parity (Phases 1–5).
+  To prevent scope bleed, parity crates and Phase 6 crates remain separate and each Phase 6
+  capability must be backed by its own accepted ADR (`ADR-008..010`, `014`, `015`) before shipping.
 - **C4.** Toolchain is `rustc 1.100.1` / `cargo 1.100.1`, edition 2024; MSRV has not been validated.
 
 ## Alternatives Considered
@@ -137,18 +145,25 @@ Port `store`/frontmatter to Rust, keep Python MCP servers and CLI.
 ## Skeptical Review (Grill Me)
 
 - **The workload is I/O-bound** (SQLite, HTTP fetch, stdio JSON-RPC). A CPU speed-up is not a
-  credible reason; the only defensible gains are deployment (static binary, no `uv`), type/memory
-  safety and the freedom to redesign flawed parts. If the owner's real reason is something else,
-  say so here.
-- **Alternative C is cheaper and fixes the same 🔒 bugs.** Rust is justified only by the owner's
-  decision plus deployment/safety; do not claim a security advantage that C also delivers.
+  credible driver; the owner's stated motivations (D6) are single-binary distribution, compiler
+  strictness to minimize runtime failures, and filling the absence of a deep research platform in
+  Rust.
+- **Tension between D6 ("single binary") and D3 ("one binary per server").** In
+  `00-iniciar-migracao-rust.md`, D6 states *"um único binário"* while D3 stays `sim` for one binary
+  per MCP server (8 binaries total in ADR-012). If the intent is "no Python/`uv` runtime per
+  binary", D3 and D6 align; if the intent is literally one multicall executable (`chieko` with
+  subcommands), ADR-012 must be updated to consolidate the 8 binaries.
+- **Alternative C is cheaper and fixes the same 🔒 bugs.** Rust is justified by the owner's
+  decision (D6) and static-binary/type-safety goals; do not claim a security advantage that C also
+  delivers.
 - **"Parity" was previously read, not run.** That changed: the golden corpus ran the Python code and
   already exposed two serialization differences (frontmatter quoting/newline; extra `sources`
   metadata) that reading alone missed. Treat any claim about old behaviour without a golden case as 🔶.
-- **Scope creep is the main risk** (risk R6 in `handoff-10`, recorded as C3 here). The research
-documents add an FSM, event log,
-  router, OKF export. They are valuable but are *new product*, not migration. ADR-008..010/014/015
-  stay separate and gated behind parity.
+- **Scope creep is the main risk** (risk R6 in `handoff-10`). With D7 = `sim`, the first Rust
+  release includes both parity (Phases 1–5) and the new Phase 6 core (FSM, event log, router, OKF
+  export), which increases schedule and maintenance pressure on a single maintainer. Keeping parity
+  crates decoupled from `kit-fsm`/`executor`/`mcp-harness` and gating Phase 6 behind
+  `ADR-008..010`/`014`/`015` is what keeps the release tractable.
 - **Dual-writer SQLite.** Python does not use WAL. Never run both writers against one DB; cut over
   per server and verify with the cross-read tests.
 - **Recorded failure of a similar shortcut:** the first scaffold chose a hand-rolled MCP transport
@@ -171,16 +186,18 @@ as the baseline for judging whether the Rust gains were worth it (Future Evoluti
 ### Migration Path
 
 1. **Phase 0 (largely done):** toolchain confirmed; golden corpus generated from the legacy code;
-   `.legacy-python/` frozen; workspace scaffolded. *Still open:* owner decisions D1–D8, `rmcp` spike
-   (ADR-012), YAML parser spike (ADR-011), dual CI, and the Python hotfix for 🔒 defects (task 0.8) —
-   which ADR-013 already decides (fix the critical Python defects now, in a separate change).
+   `.legacy-python/` frozen; workspace scaffolded; owner decisions D1–D8 recorded (D1=strangler,
+   D2=same repo, D6=motivation, D7=Phase 6 in first release, D8=Python hotfix). *Still open:*
+   `rmcp` / real-client spike (ADR-012), YAML parser spike (ADR-011), dual CI, and the Python
+   hotfix for 🔒 defects (task 0.8, per ADR-013).
 2. **Phase 1:** `chieko-core` + `chieko-store` (+ `reindex`). Gate: Rust reads the golden corpus;
    Python reads what Rust writes.
 3. **Phase 2:** `kit-web-fetch` + `chieko-research`. Gate: snapshots match golden.
 4. **Phase 3:** MCP servers one by one. Gate: `tools/list` snapshot, clean stdout, budget ≤ 20,
    traversal battery, real-client smoke tests.
 5. **Phases 4–5:** CLI and web.
-6. **Phase 6 (separate ADRs):** FSM/event log/LLM/router/memory export.
+6. **Phase 6 (in first Rust release per D7 = `sim`; requires ADR-008..010, 014, 015):** FSM, event
+   log, `llm` provider port, router/judge, exportable memory.
 7. **Phase 7 — remove `.legacy-python/` only when all hold:** phases 1–5 gates green; golden
    suite passing in Rust CI; client configs point to Rust binaries; the FMT-1/FMT-2 format decisions
    (which replaced the two findings) still enforced by the parity tests; Rust CI is the only CI.

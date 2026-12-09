@@ -143,17 +143,19 @@ Dois níveis de evidência — não os confunda:
 - **Verificada contra fontes primárias** (por verificadores adversariais, ver [`validacao-das-pesquisas.md`](../research/validacao-das-pesquisas.md)).
 - **Validada só por consistência interna** (leitura cruzada de recomendações e checagens locais). Fatos externos **não** re-checados nesta sessão.
 
-| # | Documento | Nível | Veredito | Observação para a migração |
-|---|---|---|---|---|
-| 1 | `Implementação do LDR em Rust.md` [A] | Fontes primárias | Conclusões OK; **números de margem sem fonte** | Não usar percentuais em decisão. Não usar `ressrf` nem `llm-observatory-sdk`. Não editado. |
-| 2 | `ldr-rust-fsm-byok-vs-tool-classificador.md` [B] | Fontes primárias | OK, corrigido (*rev.*) | Base da ADR-008 (FSM) e ADR-009 (modo tool). Nimble v3/v4 fora (licença não comercial). |
-| 3 | `validacao-das-pesquisas.md` | — | Referência | Fixar `rmcp` ≥ 3.12, `sqlcipher-src` ≥ 420, `backon` no lugar de `backoff`. |
-| 4 | `durable-execution-restate.md` | Consistência | Coerente com [B] | Log próprio + `EffectRuntime`; Restate só como adaptador opcional. **Versões/datas do Restate não re-checadas.** |
-| 5 | `arquitetura-componentizada-k8s-kcl.md` | Consistência | Coerente | Adotar modelo KRM (`spec/status/conditions`), não infra K8s; KCL e WASM opcionais. Precedente Dapr não re-checado. |
-| 6 | `memoria-exportavel-okf.md` | Consistência | Coerente | OKF é **pré-1.0** (v0.3 teve 2 quebras): isolar em exportador, fixar versão. Cuidado com homônimo SOKF (Elastic-2.0). |
-| 7 | `llm-router-and-judge-rust.md` | Consistência | Coerente | Router puro + judge por fases; adiar bandit/pairwise. |
-| 8 | `llm-provider-compatibility-and-voice-roadmap.md` | Consistência | Coerente | 2 adapters primeiro (OpenAI-compat + Gemini), depois Anthropic. Voz fora do escopo inicial. |
-| 9 | `strands-agents-avaliacao.md` | Consistência | Coerente com ADR-005 | Overkill no núcleo; no máximo `examples/`. |
+
+| #   | Documento                                          | Nível            | Veredito                                       | Observação para a migração                                                                                            |
+| --- | -------------------------------------------------- | ---------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 1   | `Implementação do LDR em Rust.md` \[A\]            | Fontes primárias | Conclusões OK; **números de margem sem fonte** | Não usar percentuais em decisão. Não usar `ressrf` nem `llm-observatory-sdk`. Não editado.                            |
+| 2   | `ldr-rust-fsm-byok-vs-tool-classificador.md` \[B\] | Fontes primárias | OK, corrigido (*rev.*)                         | Base da ADR-008 (FSM) e ADR-009 (modo tool). Nimble v3/v4 fora (licença não comercial).                               |
+| 3   | `validacao-das-pesquisas.md`                       | —                | Referência                                     | Fixar `rmcp` ≥ 3.12, `sqlcipher-src` ≥ 420, `backon` no lugar de `backoff`.                                           |
+| 4   | `durable-execution-restate.md`                     | Consistência     | Coerente com \[B\]                             | Log próprio + `EffectRuntime`; Restate só como adaptador opcional. **Versões/datas do Restate não re-checadas.**      |
+| 5   | `arquitetura-componentizada-k8s-kcl.md`            | Consistência     | Coerente                                       | Adotar modelo KRM (`spec/status/conditions`), não infra K8s; KCL e WASM opcionais. Precedente Dapr não re-checado.    |
+| 6   | `memoria-exportavel-okf.md`                        | Consistência     | Coerente                                       | OKF é **pré-1.0** (v0.3 teve 2 quebras): isolar em exportador, fixar versão. Cuidado com homônimo SOKF (Elastic-2.0). |
+| 7   | `llm-router-and-judge-rust.md`                     | Consistência     | Coerente                                       | Router puro + judge por fases; adiar bandit/pairwise.                                                                 |
+| 8   | `llm-provider-compatibility-and-voice-roadmap.md`  | Consistência     | Coerente                                       | 2 adapters primeiro (OpenAI-compat + Gemini), depois Anthropic. Voz fora do escopo inicial.                           |
+| 9   | `strands-agents-avaliacao.md`                      | Consistência     | Coerente com ADR-005                           | Overkill no núcleo; no máximo `examples/`.                                                                            |
+
 
 **Checagens locais feitas hoje:** toolchain `rustc 1.100.1` / `cargo 1.100.1` presentes (fecha a tarefa 0.1 do handoff 10);
 `cargo search rmcp` retorna **3.13.0** (compatível com o piso ≥ 3.12; maturidade ainda depende do spike 0.5).
@@ -162,7 +164,7 @@ Dois níveis de evidência — não os confunda:
 
 1. O handoff 10 diz "nada foi executado / toolchain não verificado" → **superado** pelo item acima.
 2. ADR-001 R4 ("manter Python/uv") **contradiz** a decisão de migrar → resolver via ADR-007 + emenda.
-3. O handoff 10 foca na paridade de *servidores MCP*; as pesquisas novas (FSM, log, router, memória) adicionam um **núcleo novo** que não existe no Python. Proposta: paridade primeiro (Fases 1–5), núcleo FSM como Fase 6 — evita misturar reescrita com redesenho (risco R6).
+3. O handoff 10 foca na paridade de *servidores MCP*; as pesquisas novas (FSM, log, router, memória) adicionam um **núcleo novo** que não existe no Python. Por decisão do dono (**D7 = `sim`**), a Fase 6 entra na **primeira release Rust**, mas separada em crates próprios e condicionada ao aceite de ADR-008..010/014/015 para conter o risco de escopo (R6).
 4. O modo A2 (assinatura de consumidor em app de terceiros) é inviável para Anthropic/Google; **fica fora** do desenho.
 
 **Lacuna a fechar antes da ADR-008/010:** re-checar contra fontes primárias os fatos externos dos documentos 4–9 (versões de crates, licenças, specs OKF/MCP). Tratar como tarefa 0.9.
@@ -171,19 +173,21 @@ Dois níveis de evidência — não os confunda:
 
 ## 3. Propostas de ADR
 
-Todas **Proposed**, seguindo [`docs/adr/template.md`](../adr/template.md) (requisitos → ≥ 3 alternativas nas 9 dimensões → *Skeptical Review*). Aqui estão os resumos; o texto completo é escrito na Fase 0.
+**007** está **`Accepted`** (emenda ADR-001 R4/C4 ativa); **008 a 015** já estão escritas como **`Proposed`** em [`docs/adr/`](../adr/) (008–010 e 014–015 entram na primeira release Rust por D7 = `sim`).
 
-| ADR | Título | Decisão proposta | Alternativas | Grill Me (ponto mais duro) |
-|---|---|---|---|---|
-| **007** | Reescrever a plataforma em Rust | **B — strangler** por crate/servidor, mesmo repo, `crates/` | A big-bang · C manter Python e endurecer (linha de base honesta) · D núcleo Rust + PyO3 | Carga é I/O-bound: o ganho de CPU é pequeno. Registrar a motivação real (binário único, sem Python/uv, tipagem). Emenda à ADR-001 R4. |
-| **008** | Núcleo sans-IO (FSM pura + efeitos gravados) | `reduce` puro + `EffectRuntime` + replay | loop agêntico estilo ReAct · framework (Strands) · workflow engine externo | Complexidade inicial maior; só vale se replay/reprodutibilidade forem usados de fato. |
-| **009** | Modo de operação LLM: tool-first (`research_next`/`research_submit`), BYOK em seguida | Tool para harness como fase 1; BYOK via porta `LlmProvider` | BYOK primeiro · assinatura de app (A2) · MCP Sampling | Sampling descontinuado; A2 viola termos. O Tasks do Claude Code é só otimização. |
-| **010** | Event log e execução durável | Log SQLite (depois Postgres) + `EffectRuntime`; Restate como adaptador opcional | Restate padrão · Temporal · DBOS/Duroxide/Golem | Um log próprio é código a manter; exige migrações e compactação. |
-| **011** | Storage e contrato de dados | Markdown = verdade; SQLite WAL = índice + log; DDL só aditivo; `reindex` obrigatório; parser YAML tolerante | SQLite como verdade · Postgres · vector DB dedicado | YAML diverge entre bibliotecas → golden + teste cruzado nos dois sentidos. |
-| **012** | Topologia de binários e SDK MCP | 1 binário por servidor + `chieko` + `chieko-web`; `rmcp` ≥ 3.12 após spike; mesmos nomes de binário; `safe_join` único | binário único com subcomandos · JSON-RPC próprio · fundir obsidian+filesystem | `rmcp` pode divergir dos clientes; fallback = JSON-RPC mínimo (3 métodos). |
-| **013** | Segurança por padrão | `safe_join`, bind `127.0.0.1` + auth, SSRF guard, teto de bytes, modo somente-leitura | paridade bug-a-bug · hotfix só no Python | Corrigir muda comportamento: registrar changelog de mudanças deliberadas. |
-| **014** | Provedores LLM, roteador e judge | Contrato interno + 2 adapters (OpenAI-compat, Gemini), depois Anthropic; `RoutePolicy` pura; judge pointwise | roteador semântico desde o início · gateway externo · um provedor só | "OpenAI-compatible" não é especificação: declarar capacidades por provedor + fixtures. |
-| **015** | Memória exportável e componentização | Projeção pura do log → OKF v0.3 / Skill / Brief; recursos estilo KRM; KCL e WASM opcionais | memória só em Markdown · formato proprietário · K8s obrigatório | OKF pré-1.0; isolar em exportador e validar no CI. |
+
+| ADR     | Título                                                                                | Decisão proposta                                                                                                       | Alternativas                                                                            | Grill Me (ponto mais duro)                                                                                                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **007** | Reescrever a plataforma em Rust                                                       | **B — strangler** por crate/servidor, mesmo repo, `crates/` (**Accepted**)                                             | A big-bang · C manter Python e endurecer (linha de base honesta) · D núcleo Rust + PyO3 | Carga é I/O-bound: ganho de CPU é pequeno. **Motivação registrada (D6):** binário único, mínimo de falhas via rigidez do compilador Rust e ausência de deep research em Rust. Emenda ADR-001 R4/C4.                          |
+| **008** | Núcleo sans-IO (FSM pura + efeitos gravados)                                          | `reduce` puro + `EffectRuntime` + replay                                                                               | loop agêntico estilo ReAct · framework (Strands) · workflow engine externo              | Complexidade inicial maior; só vale se replay/reprodutibilidade forem usados de fato.                                                                                                                                         |
+| **009** | Modo de operação LLM: tool-first (`research_next`/`research_submit`), BYOK em seguida | Tool para harness como fase 1; BYOK via porta `LlmProvider`                                                            | BYOK primeiro · assinatura de app (A2) · MCP Sampling                                   | Sampling descontinuado; A2 viola termos. O Tasks do Claude Code é só otimização.                                                                                                                                              |
+| **010** | Event log e execução durável                                                          | Log SQLite (depois Postgres) + `EffectRuntime`; Restate como adaptador opcional                                        | Restate padrão · Temporal · DBOS/Duroxide/Golem                                         | Um log próprio é código a manter; exige migrações e compactação.                                                                                                                                                              |
+| **011** | Storage e contrato de dados                                                           | Markdown = verdade; SQLite WAL = índice + log; DDL só aditivo; `reindex` obrigatório; parser YAML tolerante            | SQLite como verdade · Postgres · vector DB dedicado                                     | YAML diverge entre bibliotecas → golden + teste cruzado nos dois sentidos (FMT-1/FMT-2 aceitos).                                                                                                                            |
+| **012** | Topologia de binários e SDK MCP                                                       | 1 binário por servidor (8 no total) + `chieko` + `chieko-web`; dual-era (`kit-mcp` ou `rmcp` 3.13 após spike); `safe_join` único | binário único com subcomandos · `kit-mcp` legado · `rmcp` direto                        | `rmcp` 3.13 já cobre todas as 5 revisões + dual-era (verificado); desconhecido restante é o comportamento dos clientes reais (spike 0.5). Reconciliar D3 (8 binários) vs D6 ("um único binário").                        |
+| **013** | Segurança por padrão                                                                  | `safe_join`, bind `127.0.0.1` + auth, SSRF guard, teto de bytes, modo somente-leitura                                  | paridade bug-a-bug · só no Rust · Rust + hotfix Python agora                            | Corrigir muda comportamento: registrar changelog (`CHANGELOG-vs-python.md`); hotfix Python (0.8) decidido.                                                                                                                    |
+| **014** | Provedores LLM, roteador e judge                                                      | Contrato interno + 2 adapters (OpenAI-compat, Gemini), depois Anthropic; `RoutePolicy` pura; judge pointwise           | roteador semântico desde o início · gateway externo · um provedor só                    | "OpenAI-compatible" não é especificação: declarar capacidades por provedor + fixtures.                                                                                                                                        |
+| **015** | Memória exportável e componentização                                                  | Projeção pura do log → OKF v0.3 / Skill / Brief; recursos estilo KRM; KCL e WASM opcionais                             | memória só em Markdown · formato proprietário · K8s obrigatório                         | OKF pré-1.0; isolar em exportador e validar no CI.                                                                                                                                                                            |
+
 
 **Ordem de aceite:** 007 → 011 → 012 → 013 (desbloqueiam Fases 1–5) · 008 → 009 → 010 → 014 → 015 (antes da Fase 6).
 
@@ -193,29 +197,33 @@ Todas **Proposed**, seguindo [`docs/adr/template.md`](../adr/template.md) (requi
 
 Detalhe em [`handoff-10`](handoff-10-migration-plan.md). Ajustes após a validação:
 
-| Fase | Entrega | Gate de saída |
-|---|---|---|
-| **0** | Golden corpus (rodar o Python em `.legacy-python/`), spikes `rmcp` e YAML, ADR-007/011/012/013, **hotfix 🔴 no Python**, re-checar fatos externos (0.9) | Baseline verde; ADR-007 *Accepted* |
-| **1** | `core` + `store` (+ `reindex`) | Rust lê o golden; Python lê o que o Rust escreve |
-| **2** | `web-fetch` + `research` (paridade) | Snapshots idênticos; RE-1/7/8/12 corrigidos |
-| **3** | `mcp-common` + 5 servidores | `tools/list` idêntico; stdout limpo; traversal testado |
-| **4–5** | CLI e Web (paralelas) | Checklists do handoff 08 |
-| **6** | Núcleo novo: FSM, log, `llm`, router/judge, memória | ADR-008..015 aceitas |
-| **7** | Corte: remover `.legacy-python/`, CI só Rust, cargo-dist | Ver §6 |
+
+| Fase    | Entrega                                                                                                                                                 | Gate de saída                                          |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| **0**   | Golden corpus (rodar o Python em `.legacy-python/`), spikes `rmcp` e YAML, ADR-007/011/012/013, **hotfix 🔴 no Python**, re-checar fatos externos (0.9) | Baseline verde; ADR-007 *Accepted*                     |
+| **1**   | `core` + `store` (+ `reindex`)                                                                                                                          | Rust lê o golden; Python lê o que o Rust escreve       |
+| **2**   | `web-fetch` + `research` (paridade)                                                                                                                     | Snapshots idênticos; RE-1/7/8/12 corrigidos            |
+| **3**   | `mcp-common` + 5 servidores                                                                                                                             | `tools/list` idêntico; stdout limpo; traversal testado |
+| **4–5** | CLI e Web (paralelas)                                                                                                                                   | Checklists do handoff 08                               |
+| **6**   | Núcleo novo: FSM, log, `llm`, router/judge, memória (entra na 1ª release Rust por D7 = `sim`)                                                            | ADR-008..010, 014, 015 aceitas                         |
+| **7**   | Corte: remover `.legacy-python/`, CI só Rust, cargo-dist                                                                                                | Ver §6                                                 |
+
 
 ---
 
-## 5. Decisões que só o dono pode tomar
+## 5. Decisões do dono (respondidas em 2026-12-09)
 
-| # | Pergunta | Default |
-|---|---|---|
-| D1 | Big-bang ou strangler? | strangler |
-| D2 | Mesmo repo? | sim, `crates/` |
-| D3 | Um binário por servidor? | sim |
-| D4 | SDK MCP | `rmcp` após spike |
-| D6 | Motivação e critérios de sucesso | registrar na ADR-007 |
-| D7 | Fase 6 (FSM/log/router) entra na primeira release Rust? | não |
-| D8 | Fazer o hotfix 🔴 no Python agora? | **sim** |
+
+| #   | Pergunta                                                | Decisão                                                                                                              |
+| --- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| D1  | Big-bang ou strangler?                                  | strangler                                                                                                            |
+| D2  | Mesmo repo?                                             | sim, `crates/`                                                                                                       |
+| D3  | Um binário por servidor?                                | sim *(em aberto: reconciliar com "um único binário" de D6 — multicall vs binários estáticos independentes, ADR-012)* |
+| D4  | SDK MCP                                                 | `rmcp` após spike                                                                                                    |
+| D6  | Motivação e critérios de sucesso                        | registrada na ADR-007: binário único, mínimo de falhas pela rigidez do compilador Rust, ausência de deep research em Rust |
+| D7  | Fase 6 (FSM/log/router) entra na primeira release Rust? | **sim**                                                                                                              |
+| D8  | Fazer o hotfix 🔴 no Python agora?                      | **sim**                                                                                                              |
+
 
 ---
 
