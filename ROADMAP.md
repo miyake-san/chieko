@@ -124,14 +124,13 @@ This roadmap outlines the development phases for the Chieko platform.
 **Goal**: Serve the MCP servers to remote and team clients with real authentication, without
 giving up the local-first stdio default.
 
-> Hoje **fora do escopo**: o v1 é stdio-only e o `chieko-web` só tem token bearer em loopback
-> ([ADR-004](docs/adr/ADR-004-mcp-transport-and-agent-interoperability.md) adia HTTP + OAuth2/OIDC
-> "até haver demanda real"; [ADR-013](docs/adr/ADR-013-secure-by-default.md) R3). Entra no roadmap
-> a pedido do dono (2026-12-09); o gatilho de início e o escopo exato ainda precisam de decisão.
+> Hoje **fora do escopo da v1**: o v1 é stdio-only e o `chieko-web` só tem token bearer em loopback
+> ([ADR-004](docs/adr/ADR-004-mcp-transport-and-agent-interoperability.md); [ADR-013](docs/adr/ADR-013-secure-by-default.md) R3).
+> Entra no roadmap a pedido do dono (2026-12-09), com **gatilho definido em 2026-12-10: iniciar após finalizar e validar o app funcional local**.
 
 ### Milestones
 
-- [ ] Decide trigger and scope (ADR update to 004/012: when does HTTP/OAuth start?)
+- [x] Define trigger (2026-12-10): start Phase 6 upon finishing the functional local app; scope/OAuth design still needs an ADR update (004/012) at that point
 - [ ] `AuthProvider` interface in the MCP layer (no-op locally; hosted mode without a real provider **fails closed at startup**)
 - [x] Adopt `rmcp` behind the `kit-mcp` seam — implemented over `rmcp` 3.13 in `crates/kit/mcp` and verified against `crates/spikes` + `crates/parity-tests` ([ADR-012](docs/adr/ADR-012-binary-topology-and-mcp-transport.md), 2026-12-09)
 - [ ] Streamable-HTTP transport: enable `rmcp`'s `transport-streamable-http-server` and mount it in axum behind our auth layer (the `rmcp` OAuth support is client-side; the server-side token validation is ours)

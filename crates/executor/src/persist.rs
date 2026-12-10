@@ -1,5 +1,12 @@
 //! Gravação do resultado (efeito `Persist`).
+//!
+//! O driver chama [`Persister::persist_async`]. A implementação padrão roda o `persist` síncrono
+//! **na própria thread** (bom para persisters em memória e testes); [`VaultPersister`] a
+//! sobrescreve para rodar a gravação (Markdown + SQLite/FTS) em [`tokio::task::spawn_blocking`],
+//! sem bloquear o runtime async. Para outros persisters donos dos seus dados, envolva-os em
+//! [`OffThread`].
 
+use std::future::Future;
 use std::sync::Arc;
 
 use chieko_core::{KnowledgeItem, Source, Tag};
@@ -16,6 +23,61 @@ pub trait Persister {
     ///
     /// Descrição textual da falha (vai para o log como `EffectFailed`).
     fn persist(&self, run_id: &str, op: &PersistOp) -> Result<(), String>;
+
+    /// Versão usada pelo driver. Padrão: chama [`Persister::persist`] **na thread atual**.
+    /// Implementações com E/S bloqueante devem sobrescrever (ver [`OffThread`]).
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Persister::persist`].
+    fn persist_async(
+        &self,
+        run_id: &str,
+        op: &PersistOp,
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        let result = self.persist(run_id, op);
+        async move { result }
+    }
+}
+
+/// Roda `persister.persist` em [`tokio::task::spawn_blocking`].
+///
+/// Um panic dentro do persister vira `Err` (o efeito falha e a máquina decide o retry), não
+/// derruba o runtime.
+///
+/// # Errors
+///
+/// A falha do persister, ou a tarefa bloqueante interrompida.
+pub async fn persist_off_thread<P>(persister: P, run_id: &str, op: &PersistOp) -> Result<(), String>
+where
+    P: Persister + Send + 'static,
+{
+    let run_id = run_id.to_owned();
+    let op = op.clone();
+    tokio::task::spawn_blocking(move || persister.persist(&run_id, &op))
+        .await
+        .map_err(|e| format!("gravação interrompida: {e}"))?
+}
+
+/// Adapta qualquer persister clonável para gravar fora da thread async.
+#[derive(Debug, Clone)]
+pub struct OffThread<P>(pub P);
+
+impl<P> Persister for OffThread<P>
+where
+    P: Persister + Clone + Send + Sync + 'static,
+{
+    fn persist(&self, run_id: &str, op: &PersistOp) -> Result<(), String> {
+        self.0.persist(run_id, op)
+    }
+
+    fn persist_async(
+        &self,
+        run_id: &str,
+        op: &PersistOp,
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        persist_off_thread(self.0.clone(), run_id, op)
+    }
 }
 
 /// Namespace UUIDv5 dos itens/fontes derivados de uma pesquisa.
@@ -71,6 +133,15 @@ impl Persister for VaultPersister {
             })
             .collect();
         self.vault.add_item(&item).map_err(|e| e.to_string())
+    }
+
+    /// Grava em `spawn_blocking`: o cofre escreve arquivo Markdown e SQLite/FTS (E/S síncrona).
+    fn persist_async(
+        &self,
+        run_id: &str,
+        op: &PersistOp,
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        persist_off_thread(self.clone(), run_id, op)
     }
 }
 
@@ -134,5 +205,60 @@ mod tests {
         assert_eq!(vault.list_items(0, 10).unwrap().len(), 2);
         assert_ne!(item_id("run-1"), item_id("run-2"));
         assert_eq!(item_id("run-1"), item_id("run-1"));
+    }
+
+    #[tokio::test]
+    async fn vault_persister_async_path_writes_the_same_item() {
+        let (_d, vault, p) = persister();
+        p.persist_async("run-1", &op("Resposta [1]")).await.unwrap();
+        let item = vault.get_item(item_id("run-1")).unwrap().unwrap();
+        assert!(item.content.starts_with("Resposta [1]"));
+    }
+
+    /// Registra em que thread `persist` rodou; opcionalmente entra em panic.
+    #[derive(Clone, Default)]
+    struct ThreadProbe {
+        ran_on: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+        explode: bool,
+    }
+
+    impl Persister for ThreadProbe {
+        fn persist(&self, _run_id: &str, _op: &PersistOp) -> Result<(), String> {
+            assert!(!self.explode, "persister explodiu");
+            self.ran_on
+                .lock()
+                .unwrap()
+                .push(std::thread::current().id());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn off_thread_runs_persist_outside_the_async_thread() {
+        let probe = ThreadProbe::default();
+        OffThread(probe.clone())
+            .persist_async("run-1", &op("x [1]"))
+            .await
+            .unwrap();
+        let ran_on = probe.ran_on.lock().unwrap().clone();
+        assert_eq!(ran_on.len(), 1);
+        assert_ne!(ran_on[0], std::thread::current().id());
+
+        // O padrão do trait (sem OffThread) roda na thread atual: documenta a diferença.
+        probe.persist_async("run-1", &op("x [1]")).await.unwrap();
+        assert_eq!(probe.ran_on.lock().unwrap()[1], std::thread::current().id());
+    }
+
+    #[tokio::test]
+    async fn a_panicking_persister_becomes_an_error() {
+        let probe = ThreadProbe {
+            explode: true,
+            ..ThreadProbe::default()
+        };
+        let err = OffThread(probe)
+            .persist_async("run-1", &op("x [1]"))
+            .await
+            .unwrap_err();
+        assert!(err.contains("interrompida"), "{err}");
     }
 }

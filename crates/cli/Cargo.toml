@@ -1,6 +1,6 @@
 [package]
 name = "chieko-cli"
-description = "CLI do Chieko: knowledge add/search/list, research new/list/report, reindex."
+description = "CLI do Chieko: knowledge add/search/list, research new/list/report, memory export/verify/brief, reindex."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,6 +17,10 @@ chieko-store.workspace = true
 chrono.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
+kit-fsm = { path = "../kit/fsm" }
+kit-fsm-sqlite = { path = "../kit/fsm-sqlite" }
+kit-memory-export = { path = "../kit/memory-export" }
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

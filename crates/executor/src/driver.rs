@@ -30,7 +30,9 @@
 //!   em memória não avança. O próximo `append` desse driver devolve [`ExecError::LogDiverged`];
 //!   reabra a pesquisa a partir do log. O mesmo vale para outro processo escrevendo no mesmo
 //!   `run_id`.
-//! - `Persister::persist` (gravação do relatório no cofre) ainda é síncrono.
+//! - A gravação do relatório passa por [`Persister::persist_async`]: o [`crate::VaultPersister`]
+//!   roda em `spawn_blocking`; persisters próprios rodam na thread atual, a menos que sejam
+//!   envolvidos em [`crate::OffThread`].
 
 use std::sync::{Arc, Mutex};
 
@@ -372,7 +374,7 @@ where
                     error: err.to_string(),
                 },
             },
-            Effect::Persist(op) => match self.persister.persist(&self.run_id, op) {
+            Effect::Persist(op) => match self.persister.persist_async(&self.run_id, op).await {
                 Ok(()) => Event::Persisted,
                 Err(error) => Event::EffectFailed { effect, error },
             },

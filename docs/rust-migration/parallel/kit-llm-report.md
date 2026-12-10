@@ -5,7 +5,7 @@ Data: 2026-12-09 · Escopo editado: `crates/kit/llm/**` e este arquivo. Sem comm
 > **Estágio 2 (esta rodada)** está nas §§ 0, A–F. As §§ 1–7 descrevem o estágio 1 e foram mantidas,
 > com notas onde o estágio 2 mudou algo. As pendências consolidadas estão na § 8.
 
-## 0. Resumo do estágio 2
+## 0. Resumo do estágio 2 e probes ao vivo (2026-12-10)
 
 | Item pedido | Estado |
 |---|---|
@@ -14,9 +14,9 @@ Data: 2026-12-09 · Escopo editado: `crates/kit/llm/**` e este arquivo. Sem comm
 | 3a. Conferir em fonte primária o contrato do Gemini Interactions | ✅ lido (parte por resumo, ver § C) e **adapter corrigido** em 5 pontos |
 | 3b. Fixtures dedicadas `openrouter`/`nvidia_nim`/`xai` | ✅ 7 testes (`tests/presets_wire.rs`) |
 | 3c. Testes de timeout / limite de corpo | ✅ 4 testes (`tests/limits_wire.rs`) |
+| 4. Probes ao vivo (`tests/live_probe.rs`, `#[ignore]`) com chaves do `.env` | ✅ **Gemini, OpenRouter e NVIDIA NIM** executados com sucesso (2026-12-10); Anthropic, OpenAI e xAI sem chave configurada |
 
-Gate: `fmt --check` ok · `clippy --all-targets -D warnings` ok · **87 testes passam** (eram 48) ·
-`check-kit-independence.sh` ok. Saídas reais na § E.
+Gate (revalidado fora do sandbox em 2026-12-10): `fmt --check` ok · `clippy --all-targets -D warnings` ok · **87 testes de unidade/wire passam** + **3/3 probes em `live_probe.rs` passam** (`cargo test -p kit-llm --test live_probe -- --ignored`) · `check-kit-independence.sh` ok. Saídas reais na § E e § G.
 
 ## A. Arquivos do estágio 2
 
@@ -138,14 +138,18 @@ OK: nenhum kit-* depende de chieko-*.   exit=0
 
 Ao longo do trabalho o clippy pegou 2 coisas (corrigidas): `manual_async_fn` no `SystemLookup` e `err_expect` num teste. Os testes de loopback **passaram neste ambiente** (com `.no_proxy()`); não reproduzi o HTTP 400 do proxy de sandbox citado no `MEMORY.md`, então não posso afirmar que o sintoma original sumiu lá — só que o cliente agora ignora proxies.
 
-## F. O que NÃO foi verificado (estágio 2)
+## F. O que NÃO foi verificado (atualizado após probes ao vivo de 2026-12-10)
 
-1. **Nenhuma chamada real** a Anthropic, Gemini, OpenRouter, NIM ou xAI. Fixtures escritas à mão (Anthropic e Gemini seguindo exemplos lidos hoje; presets a partir de memória).
-2. Gemini: tipo do step de usuário (`"user_input"`), `temperature`/`top_p` em `generation_config`, forma de `function_result.result` (array vs `{content}`), `allowed_tools`, o schema completo de `CreateModelInteraction` (só por resumo), e se o servidor aceita histórico `Step[]` sem `previous_interaction_id`.
-3. Anthropic: obrigatoriedade de `max_tokens`, `stop_reason` completos e restrições de JSON Schema vieram de resumo; se a versão `2026-10-21` muda alguma semântica em relação a `2023-06-01` não foi lido (só a página de versionamento atual).
-4. OpenRouter, NIM, xAI: nenhum fato reconferido hoje.
-5. TLS (`rustls`) segue nunca exercitado (tudo em HTTP loopback). Os testes de DNS usam `FakeDns`; `SystemLookup` (getaddrinfo real) não é exercitado por nenhum teste (os testes com host literal `127.0.0.1` não passam pelo resolvedor).
-6. Variantes IPv6 de DNS rebinding além de `::1`/`fd00::5`; resolvedores que devolvem mistura público+privado (o código mantém só os públicos — sem teste específico).
+1. **Provedores sem chave no `.env`:** Anthropic, OpenAI direto e xAI continuam **apenas com fixtures locais** (dono não possui chaves Anthropic/OpenAI no momento). Gemini (`GEMINI_API_KEY`), OpenRouter (`OPENROUTER_API_KEY`) e NVIDIA NIM (`NVIDIA_API_KEY`) foram **verificados ao vivo** (§ G).
+2. **Gemini Interactions (o que o probe ao vivo fechou vs o que falta):**
+   - `temperature: 0.0` em `generation_config`: ✅ aceito em `gemini-3.5-flash-lite` (`text="PONG"`, `finish=Stop`).
+   - SSE `interaction.status_update` + deltas de texto + término com `Completed(Stop)`: ✅ validado ao vivo.
+   - Multi-turno stateless via `Step[]` (`user_input` + `function_call` + `function_result`): ☑️ o formato do step foi aceito até a posição 2 (`default_api:get_status`), porém **Gemini 3.x retornou HTTP 400** exigindo `thought_signature` nas partes `functionCall` (`https://aistudio.google.com/docs/thought-signatures`). Ainda **não** foram testados em chave real: round-trip com `thought_signature` capturada, `previous_interaction_id`, `allowed_tools` nem schema completo de `CreateModelInteraction`.
+   - Observação de catálogo: `models/gemini-2.5-flash` e `models/gemini-2.5-flash-lite` retornam **HTTP 404** ("no longer available to new users", recomendando `models/gemini-3.5-flash-lite` e a Interactions API).
+3. Anthropic: obrigatoriedade de `max_tokens`, `stop_reason` completos e restrições de JSON Schema vieram de resumo; versão `2026-10-21` sem chamada real.
+4. xAI: não verificado ao vivo (OpenRouter e NIM hospedado ✅ testados ao vivo em `/v1/models` e Chat Completions).
+5. TLS (`rustls`) **exercitado agora** contra Gemini, OpenRouter e NVIDIA NIM via HTTPS real; falta apenas teste contra servidor TLS loopback próprio/pinning misto. `FakeDns` segue nos unitários; `SystemLookup` real funcionou indiretamente nas chamadas ao vivo fora do sandbox.
+6. Variantes IPv6 de DNS rebinding além de `::1`/`fd00::5`; resolvedores que devolvem mistura público+privado sem teste específico.
 7. Proxy corporativo/mTLS: não suportados (decisão), não testados.
 
 ## 1. Arquivos criados (estágio 1)
@@ -216,11 +220,26 @@ Ao longo do trabalho o clippy pegou 2 coisas (corrigidas): `manual_async_fn` no 
 
 ## 8. Pendências / próximos passos (consolidado)
 
-1. **Chamadas reais com chave do dono** (fora do CI), gravando e redigindo fixtures de: Anthropic (texto, tool loop, `output_config`), Gemini Interactions (multi-turno `Step[]` — confirma `"user_input"` — e `function_result.result`), OpenRouter, NIM hospedado e xAI.
-2. Gemini: ler o schema completo de `CreateModelInteraction` (a parte truncada) e decidir entre histórico `Step[]` e `previous_interaction_id` como caminho padrão do tool loop; reconferir Generate Content.
-3. Anthropic: devolver blocos `thinking` com assinatura no histórico (exige estender `ContentPart`), mapear `cache_creation_input_tokens`, pré-validar as demais restrições de JSON Schema (`oneOf`, `minimum`, `$ref` externo…) para recusar antes da rede.
+1. **Chamadas reais restantes** (fora do CI, caso o dono passe a ter chaves): Anthropic (`x-api-key`, tool loop, `output_config`), OpenAI direto e xAI.
+2. **Gemini 3.x / Interactions (novo achado do probe ao vivo):** guardar e reenviar `thought_signature` em `ContentPart::ToolCall` (ou suportar `previous_interaction_id` como padrão no loop de tools do `GeminiAdapter`) para evitar HTTP 400 em multi-turno `Step[]`; reconferir `allowed_tools` e `function_result.result`.
+3. Anthropic: devolver blocos `thinking` com assinatura no histórico (exige estender `ContentPart`, análogo ao `thought_signature` do Gemini), mapear `cache_creation_input_tokens`, pré-validar as demais restrições de JSON Schema (`oneOf`, `minimum`, `$ref` externo…) para recusar antes da rede.
 4. Decidir suporte a proxy corporativo (hoje `.no_proxy()` fixo); se entrar, precisa de allowlist de destino, porque a guarda DNS deixa de valer atrás de proxy.
-5. Teste de `SystemLookup` real (ex.: `localhost` do sistema) e de resolução mista público+privado; TLS com `rustls` contra servidor local com certificado de teste.
-6. `kit-router` (já existe) consumir `ProviderError::Blocked` como não-retryável e não-fallback; integrar `kit-llm` ao `chieko-executor` (BYOK).
-7. Atualizar `crates/README.md` (linha do `kit-llm`: + `AnthropicAdapter`, guarda SSRF, dependência `kit-web-fetch`) e `MEMORY.md` (estágio 2 concluído; nota do proxy de sandbox) e ADR-014 (verificação primária de Interactions/Anthropic feita em 2026-12-09) — **não editados por instrução**.
+5. Teste de `SystemLookup` isolado (ex.: `localhost` do sistema) e de resolução mista público+privado; TLS loopback com certificado de teste.
+6. **Wiring & Discovery (ADR-014 + ADR-016):** `ByokRunner` já consome `kit-llm`/`kit-router` no `chieko-executor` (`ProviderError::Blocked`); próximos passos incluem expor `ModelLister` em `kit-llm` (`GET /v1beta/models`, OpenRouter `/api/v1/models`, NIM `/v1/models` já validados ao vivo) e conectar `chieko-settings` + `chieko models` no CLI.
+7. Manter `crates/README.md` e `MEMORY.md` sincronizados conforme cada crate/ADR evolui.
 8. `embed` e voz seguem fora.
+
+## G. Probes ao vivo (`tests/live_probe.rs`, 2026-12-10)
+
+Executado fora do sandbox com as chaves presentes no `.env` (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY`; nenhuma chave foi impressa):
+
+```text
+cargo test -p kit-llm --test live_probe -- --ignored --nocapture --test-threads=1
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.08s
+```
+
+| Provedor | Endpoints verificados | Resultado observado |
+|---|---|---|
+| **Gemini** | `GET /v1beta/models?pageSize=100` (header `x-goog-api-key`), `GenerateContent` (`complete` + `stream`), `Interactions` (`complete` + `temperature=0.0` + `stream` + `Step[]`) | `/v1beta/models` → **200 OK** (`page_count=68`, confirma auth por header para ADR-016). `gemini-2.5-flash`/`lite` retornam 404 para novos usuários recomendando `gemini-3.5-flash-lite`. Em `gemini-3.5-flash-lite`: `GenerateContent` (`complete` `"OK"`, `stream`) ✅; `Interactions` `complete` (`"PONG"`, `temperature=0.0`, `extra_keys=["created","service_tier","updated"]`) ✅; `Interactions` `stream` (`Started`, `Other("interaction.status_update")`, `TextDelta("hello")`, `Usage`, `Completed(Stop)`) ✅; `Step[]` multi-turno rejeitado com **HTTP 400** por ausência de `thought_signature` em `functionCall`. |
+| **NVIDIA NIM** | `GET https://integrate.api.nvidia.com/v1/models` + `ChatCompletions` (`complete` + `stream` com `stream_options.include_usage=true`) | `/v1/models` → **200 OK** (`33` modelos; campos `created`, `id`, `object`, `owned_by` — confirma catálogo hospedado para ADR-016). `complete` e `stream` em `nvidia/riva-translate-4b-instruct-v2` emitiram texto + `Usage` + `Completed(Stop)` ✅. |
+| **OpenRouter** | `GET https://openrouter.ai/api/v1/models` + `ChatCompletions` (`complete` + `stream` em `meta/muse-ember-1.1:free`) | `/api/v1/models` → **200 OK** (`438` modelos; `pricing` em strings `{"prompt":"0","completion":"0"}` e `top_provider`). `complete` e `stream` funcionaram com `extra_keys=["provider","service_tier","system_fingerprint"]` e `reasoning_tokens` ✅. |

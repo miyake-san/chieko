@@ -12,19 +12,22 @@ chieko-research.workspace = true
 chieko-store.workspace = true
 chrono.workspace = true
 kit-fsm.workspace = true
+# Modo BYOK (`src/byok.rs`): contrato de provider LLM e roteador determinístico (ADR-014).
+kit-llm = { path = "../kit/llm" }
+kit-router = { path = "../kit/router" }
 kit-web-fetch.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-# `spawn_blocking` (E/S síncrona do log de eventos fora do runtime async). Versão e demais
-# features herdadas de [workspace.dependencies] (tokio = "1").
-tokio = { workspace = true, features = ["rt"] }
+# `spawn_blocking` (E/S síncrona do log de eventos e do cofre fora do runtime async) e `time`
+# (espera de backoff/cooldown no modo BYOK). Versão herdada de [workspace.dependencies].
+tokio = { workspace = true, features = ["rt", "time"] }
 uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "time"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
 url.workspace = true
 
 [lints]

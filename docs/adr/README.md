@@ -66,6 +66,7 @@ proprietary or disallowed dependency with open alternatives:
 | [ADR-013](ADR-013-secure-by-default.md) | Secure-by-Default MCP Servers, Web API and Fetching | Proposed |
 | [ADR-014](ADR-014-llm-providers-router-and-judge.md) | LLM Provider Contract, Deterministic Router, and Rubric Judge | Proposed |
 | [ADR-015](ADR-015-exportable-memory-and-componentization.md) | Exportable Memory (OKF v0.3 / Skill / Brief) and Declarative Componentization | Proposed |
+| [ADR-016](ADR-016-model-discovery-selection-and-settings.md) | Model Discovery, User Selection, and Layered Settings (`settings.json` + SQLite catalog cache) — clarifies ADR-014 R2 | Proposed |
 
 > Per owner decision D7 (`sim`, 2026-12-09), Phase 6 (`ADR-008`–`ADR-010`, `ADR-014`, `ADR-015`) enters
 > the first Rust release; those ADRs must move to `Accepted` as their verification gates complete.
@@ -100,6 +101,8 @@ ADR-005  Orchestration: how research/writing workflows call ADR-001's servers an
    |-- ADR-009  LLM mode: tool-first (`research_next`/`research_submit`), then BYOK
    |-- ADR-010  Durable execution and SQLite event log (`kit-fsm-sqlite`)
    |-- ADR-014  LLM providers, deterministic `RoutePolicy`, and pointwise `RubricJudge`
+   |       `-- ADR-016  Model discovery via provider APIs, user selection in layered settings.json,
+   |                    SQLite catalog cache (BYOK only)
    `-- ADR-015  Pure log-projected memory export (OKF v0.3 / Skill / Brief) and KRM/KCL/WASM
 ```
 
@@ -111,8 +114,9 @@ ADR-005  Orchestration: how research/writing workflows call ADR-001's servers an
 - **Superseded by ADR-XXX** — replaced by a later decision; the old record stays as history.
 - **Deprecated** — no longer applicable (e.g., the feature it governed was removed).
 
-`ADR-000` and `ADR-007` are `Accepted` (so ADR-007's amendment to ADR-001 R4/C4 is active);
-`ADR-001` through `ADR-006` and `ADR-008` through `ADR-015` remain `Proposed`: they are
+`ADR-000`, `ADR-007`, and `ADR-012` are `Accepted` (so ADR-007's amendment to ADR-001 R4/C4 and
+ADR-012's adoption of `rmcp` behind `kit-mcp` are active); `ADR-001` through `ADR-006`,
+`ADR-008` through `ADR-011`, and `ADR-013` through `ADR-016` remain `Proposed`: they are
 architectural recommendations for review, not yet implementation commitments. Moving any of them to
 `Accepted` should happen in the pull request that begins implementing it, per ADR-000's migration
 path.

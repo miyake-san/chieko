@@ -1,0 +1,27 @@
+[package]
+name = "chieko-knowledge-graph"
+description = "Grafo de entidades com persistência SQLite e extração baseada em regex."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["knowledge-graph", "entity-extraction", "petgraph", "sqlite"]
+categories = ["data-structures", "database"]
+
+[dependencies]
+petgraph = { version = "0.8", features = ["serde", "stable_graph"] }
+regex = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
+
+[features]
+default = []

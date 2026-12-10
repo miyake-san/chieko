@@ -206,14 +206,7 @@ and the parity gate. **Operational Risks:** upstream breaking changes; a larger 
   `tools/call` from the static table, maps `ToolError` to `isError`, answers unknown tools as text, and
   sets `serverInfo` explicitly — and a golden/`tools-list` snapshot that fails if `$schema` appears.
   Pre-`initialize` behaviour (`-32602`, silent parse error) is accepted, not patched (R5).
-- **Binary count.** Six server binaries plus CLI plus web is eight release artifacts — a lot for one
-  maintainer; a single binary with subcommands would be simpler and aligns with one reading of the
-  owner's D6 answer (*"um único binário"* in `00-iniciar-migracao-rust.md` §3), whereas D3 in §5
-  still says `sim` for one binary per server. Note that a single multicall binary (e.g.
-  `chieko mcp <domain>` / `chieko web`) still satisfies ADR-001's process-per-server isolation when
-  invoked as separate subprocesses by MCP clients, while breaking R1's identical binary names.
-  Keep separate binaries for now unless the owner explicitly chooses multicall consolidation over R1;
-  reconsider if release friction hurts (cargo-dist can bundle them).
+- **Binary count (D3 × D6 reconciled 2026-12-10).** Six server binaries plus CLI plus web is eight release artifacts — a lot for one maintainer; whereas `00-iniciar-migracao-rust.md` §3 D6 also mentioned *"um único binário"*. Reconciling both: a multicall binary (`chieko mcp <domain>`) would break R1's identical binary names, while separate binaries preserve ADR-001's per-server boundary and avoid linking web/MCP dependencies into unrelated tools. **Decision:** keep **8 separate domain binaries** (D3) and package them as a **single release bundle via `cargo-dist`** (D6 goal: zero-dependency installation), keeping `chieko mcp <domain>` as an additive future option only if release friction later outweighs R1.
 - **Prior art in this repo:** the golden generator needed an in-memory shim because `mcp==2.0.0`
   changed its API — evidence that SDK churn is real on the Python side too, not an `rmcp`-only risk.
 
@@ -277,14 +270,15 @@ the old engine is one cargo feature away until it is removed. The cost-only argu
       engine in a follow-up cleanup.
    5. Dual-era `supportedVersions`/`data.supported` (all 5 revisions) and `ping` are now handled by
       `rmcp` directly.
-6. **Verify with real shipped clients** (Claude Desktop/Code, Copilot, Cursor) on the adopted engine,
-   following `docs/rust-migration/passo-a-passo-verificacao-spikes.md`, and record the
-   `protocolVersion` each sends and whether it probes with `server/discover` (C2). Not run yet.
-7. **Phase 6 (HTTP + OAuth), when its trigger is decided:** enable
-   `transport-streamable-http-server`, mount `StreamableHttpService` in axum behind our own auth layer
-   (C6), add the `Origin`/`Host` guard, fail closed at startup when hosted mode has no real provider
-   (R8). Needs its own ADR (and an amendment to ADR-004); read the MCP authorization spec on the
-   primary source first.
+6. **Verify with real shipped clients (C2):** on 2026-12-10, both `spike-kit` and `spike-rmcp` were
+   connected in a real MCP client and succeeded on the `echo` tool (`ping spike-kit` /
+   `ping spike-rmcp`; `wipe` intentionally skipped). Per-client wire-header profiling across
+   Copilot/Cursor remains optional follow-up validation.
+7. **Phase 6 (HTTP + OAuth), trigger defined (2026-12-10) = upon finishing the functional local app:**
+   enable `transport-streamable-http-server`, mount `StreamableHttpService` in axum behind our own auth
+   layer (C6), add the `Origin`/`Host` guard, fail closed at startup when hosted mode has no real
+   provider (R8). Needs its own ADR (and an amendment to ADR-004); read the MCP authorization spec
+   on the primary source first.
 8. Status moved to `Accepted` on 2026-12-09 upon landing step 5; `MEMORY.md` updated.
 
 ### Future Evolution Path

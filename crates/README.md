@@ -32,7 +32,9 @@ cada crate tem seu `Cargo.toml` e testes próprios).
 | `chieko-core` | Modelos (`KnowledgeItem`, `ResearchSession`…), configuração por env, timestamps |
 | `chieko-store` | Cofre em Markdown (fonte da verdade) + índice SQLite/FTS5 + repositório de sessões |
 | `chieko-research` | Citações, relatório Markdown, coletor de fontes (genérico sobre `Fetcher`) e `ResearchMachine` (FSM de pesquisa sobre `kit-fsm`) |
-| `chieko-executor` | Driver da `ResearchMachine` em **modo harness**: o agente faz busca e LLM; o executor lê páginas (guard SSRF) e grava o relatório no cofre. Tarefas com `task_id` determinístico (idempotência após reinício) |
+| `chieko-executor` | Driver da `ResearchMachine` em **modo harness** (Fetch/Persist locais, tarefas `Search`/`CallLlm` com `task_id` determinístico) + **modo BYOK** (`ByokRunner` usando `kit-llm` e `kit-router`, `OffThread`) |
+| `chieko-knowledge-graph` | Grafo de conhecimento (`petgraph`), persistência SQLite (`GraphStore` WAL) e extração por regex (`EntityExtractor`) |
+| `chieko-article-generator` | Gerador determinístico de artigos Markdown em 5 formatos a partir de `KnowledgeItem` (`ArticleGenerator`, `generate_outline`) |
 
 ## Binários
 
@@ -44,7 +46,7 @@ cada crate tem seu `Cargo.toml` e testes próprios).
 | `chieko-mcp-filesystem` | `chieko-filesystem-server` |
 | `chieko-mcp-obsidian` | `chieko-obsidian-server` |
 | `chieko-mcp-harness` | `chieko-harness-server` (3 tools: `research_start`/`research_next`/`research_submit`; log de eventos em SQLite, retoma pesquisas após reinício) |
-| `chieko-cli` | `chieko` |
+| `chieko-cli` | `chieko` (inclui `knowledge`, `research`, `reindex` e `memory export/verify/brief` do ADR-015) |
 | `chieko-web` | `chieko-web` (axum; `127.0.0.1:8080`; guarda `Host`/`Origin` ligada em loopback; fora de loopback exige `CHIEKO_WEB_TOKEN`) |
 
 Cada servidor MCP é um `lib.rs` (tools + handler testável) mais um `main.rs` de poucas linhas.

@@ -278,3 +278,17 @@ Motivo geral: o canal de busca não retornou a informação, ou a prioridade era
 Promovidos a ✅ nesta rodada: **14 itens** (O2, O3/O6, O5, O7, O9, K2, K3, R2, R5 e as partes citadas de P1, P2, P4, P8).
 Mantidos 🔶/☑️ após tentativa direta: R1 (data/Latest), O1, O3 (depreciação), O4, P1 (SSE), P2 (regra), P8 (URL completa/auth).
 Ressalva geral: leitura via WebFetch (extração por modelo), não bytes brutos.
+
+---
+
+## 7. Verificações empíricas via API ao vivo (`kit-llm` `live_probe.rs`, 2026-12-10)
+
+Testes de fumaça executados diretamente contra os endpoints reais com as chaves disponíveis no `.env` (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY`; sem chaves Anthropic/OpenAI/xAI configuradas):
+
+| Item | Afirmação / Questão | Veredito | Evidência empírica (2026-12-10) |
+|---|---|---|---|
+| **P1 (SSE + `temperature`)** | Gemini Interactions SSE (`interaction.*` / deltas) e `generation_config.temperature` | ✅ (em `gemini-3.5-flash-lite`) | `POST /v1beta/interactions` com `x-goog-api-key` + `temperature: 0.0` → HTTP 200 (`"PONG"`); SSE emitiu `interaction.status_update`, `TextDelta("hello")`, `Usage`, término com `Stop`. |
+| **P1 (`Step[]` multi-turno)** | Histórico stateless `Step[]` em `POST /v1beta/interactions` | ☑️ (ressalva Gemini 3.x) | O servidor aceitou a estrutura até a posição 2 (`default_api:get_status`), mas exigiu `thought_signature` em `functionCall` (**HTTP 400**: *"Function call is missing a thought_signature in functionCall parts"*). Para tool loop Gemini 3.x, capturar `thought_signature` ou usar `previous_interaction_id`. |
+| **ADR-016 (Gemini `/v1beta/models`)** | Header `x-goog-api-key` aceito na listagem de modelos | ✅ | `GET /v1beta/models?pageSize=100` com header `x-goog-api-key` → **200 OK** (`68` modelos; campos `name`, `displayName`, `supportedGenerationMethods`, `inputTokenLimit`, `outputTokenLimit`, `version`…). Nota: `gemini-2.5-flash`/`lite` retornaram 404 para novos usuários recomendando `gemini-3.5-flash-lite`. |
+| **P5 + ADR-016 (OpenRouter)** | `GET /api/v1/models` e `ChatCompletions` | ✅ | `GET https://openrouter.ai/api/v1/models` → **200 OK** (`438` modelos; `pricing` como strings `"prompt"`/`"completion"` em USD/token + `top_provider`). Chat `complete` e `stream` OK em modelo `:free`. |
+| **P6 + ADR-016 (NVIDIA NIM hospedado)** | `GET https://integrate.api.nvidia.com/v1/models` + `stream_options.include_usage` | ✅ | `GET /v1/models` com Bearer → **200 OK** (`33` modelos; `id`, `object`, `owned_by`, `created`). Chat `complete` e `stream` com `stream_usage=true` OK (`Usage` + `Completed(Stop)`). |

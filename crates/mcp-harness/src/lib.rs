@@ -10,8 +10,13 @@
 //!
 //! O log de eventos de cada pesquisa fica em SQLite (`kit-fsm-sqlite`, arquivo `runs_db`): se o
 //! servidor reinicia, `research_next`/`research_submit` com um `run_id` desconhecido ao processo
-//! **retomam** a pesquisa reaplicando o log (mesmas tarefas, mesmos `task_id`). Limites: o acesso
-//! ao SQLite é síncrono (bloqueia o loop por instantes) e só foi testado com um processo.
+//! **retomam** a pesquisa reaplicando o log (mesmas tarefas, mesmos `task_id`).
+//!
+//! Nenhuma E/S síncrona roda na thread do runtime: abrir o arquivo SQLite
+//! (`SqliteEventStore::open`) roda em `spawn_blocking`, a leitura do log usa
+//! `HarnessDriver::open_async`, cada `append` do driver roda em `spawn_blocking` e a gravação do
+//! relatório (`VaultPersister`) também. Limite conhecido: o modo multiprocesso no mesmo `run_id`
+//! é detectado (`LogDiverged`), não coordenado.
 
 use std::{
     collections::HashMap,
@@ -184,27 +189,54 @@ fn config_from(args: &StartArgs) -> Result<ResearchConfig, ToolError> {
     })
 }
 
+/// Libera as pesquisas encerradas se a tabela estiver cheia; erro se continuar cheia.
+fn ensure_capacity<F: Fetcher + Send + Sync + 'static>(
+    runs: &mut HashMap<String, Slot<F>>,
+) -> Result<(), ToolError> {
+    if runs.len() >= MAX_RUNS {
+        // Libera as já encerradas; as em andamento (ou em uso agora) ficam.
+        runs.retain(|_, slot| {
+            slot.try_lock().map_or(true, |d| {
+                !matches!(d.state().phase, Phase::Done | Phase::Failed { .. })
+            })
+        });
+    }
+    if runs.len() >= MAX_RUNS {
+        return Err(ToolError::Failed(format!(
+            "too many active runs (max {MAX_RUNS})"
+        )));
+    }
+    Ok(())
+}
+
 impl<F: Fetcher + Send + Sync + 'static> HarnessHandler<F> {
-    /// Abre (ou retoma, reaplicando o log) o driver da pesquisa `run_id`.
-    fn open_driver(&self, run_id: &str) -> Result<Driver<F>, ToolError> {
-        let store = RunStore::open(&self.runs_db).map_err(ToolError::failed)?;
-        HarnessDriver::open(
+    /// Abre (ou retoma, reaplicando o log) o driver da pesquisa `run_id`, sem E/S na thread do
+    /// runtime: o arquivo SQLite é aberto em `spawn_blocking` e o log lido por `open_async`.
+    async fn open_driver(&self, run_id: &str) -> Result<Driver<F>, ToolError> {
+        let path = self.runs_db.clone();
+        let store = tokio::task::spawn_blocking(move || RunStore::open(&path))
+            .await
+            .map_err(|e| ToolError::Failed(format!("abertura do log interrompida: {e}")))?
+            .map_err(ToolError::failed)?;
+        HarnessDriver::open_async(
             run_id,
             store,
             self.fetcher.clone(),
             VaultPersister::new(Arc::clone(&self.vault)),
         )
+        .await
         .map_err(|e| exec_error(&e))
     }
 
     /// Pesquisa já conhecida pelo processo ou **retomada do log**; `Unknown` se nunca existiu.
-    fn slot(&self, run_id: &str) -> Result<Slot<F>, ToolError> {
-        if let Some(slot) = self.lock_runs()?.get(run_id).cloned() {
+    async fn slot(&self, run_id: &str) -> Result<Slot<F>, ToolError> {
+        let known = self.lock_runs()?.get(run_id).cloned();
+        if let Some(slot) = known {
             return Ok(slot);
         }
         let unknown = || ToolError::Failed(format!("Unknown run_id {run_id:?}"));
         Uuid::parse_str(run_id).map_err(|_| unknown())?;
-        let driver = self.open_driver(run_id)?;
+        let driver = self.open_driver(run_id).await?;
         if driver.state().phase == Phase::Idle {
             return Err(unknown()); // sem nenhum evento: nunca foi iniciada
         }
@@ -215,24 +247,15 @@ impl<F: Fetcher + Send + Sync + 'static> HarnessHandler<F> {
         ))
     }
 
-    fn new_slot(&self) -> Result<(String, Slot<F>), ToolError> {
-        let mut runs = self.lock_runs()?;
-        if runs.len() >= MAX_RUNS {
-            // Libera as já encerradas; as em andamento (ou em uso agora) ficam.
-            runs.retain(|_, slot| {
-                slot.try_lock().map_or(true, |d| {
-                    !matches!(d.state().phase, Phase::Done | Phase::Failed { .. })
-                })
-            });
-        }
-        if runs.len() >= MAX_RUNS {
-            return Err(ToolError::Failed(format!(
-                "too many active runs (max {MAX_RUNS})"
-            )));
-        }
+    /// Nova pesquisa. A capacidade é checada antes de abrir o log (sem segurar o lock da tabela
+    /// durante a E/S) e de novo na inserção, porque outra chamada pode ter ocupado a vaga.
+    async fn new_slot(&self) -> Result<(String, Slot<F>), ToolError> {
+        ensure_capacity(&mut *self.lock_runs()?)?;
         let run_id = Uuid::new_v4().to_string();
-        let driver = self.open_driver(&run_id)?;
+        let driver = self.open_driver(&run_id).await?;
         let slot: Slot<F> = Arc::new(tokio::sync::Mutex::new(driver));
+        let mut runs = self.lock_runs()?;
+        ensure_capacity(&mut runs)?;
         runs.insert(run_id.clone(), Arc::clone(&slot));
         Ok((run_id, slot))
     }
@@ -248,7 +271,7 @@ impl<F: Fetcher + Send + Sync + 'static> ToolHandler for HarnessHandler<F> {
             "research_start" => {
                 let a: StartArgs = parse_args(args)?;
                 let cfg = config_from(&a)?;
-                let (run_id, slot) = self.new_slot()?;
+                let (run_id, slot) = self.new_slot().await?;
                 let status = slot
                     .lock()
                     .await
@@ -259,7 +282,7 @@ impl<F: Fetcher + Send + Sync + 'static> ToolHandler for HarnessHandler<F> {
             }
             "research_next" => {
                 let a: RunArgs = parse_args(args)?;
-                let slot = self.slot(&a.run_id)?;
+                let slot = self.slot(&a.run_id).await?;
                 let status = slot
                     .lock()
                     .await
@@ -272,7 +295,7 @@ impl<F: Fetcher + Send + Sync + 'static> ToolHandler for HarnessHandler<F> {
                 let a: SubmitArgs = parse_args(args)?;
                 let submission: Submission = serde_json::from_value(a.submission)
                     .map_err(|e| ToolError::InvalidArguments(format!("submission: {e}")))?;
-                let slot = self.slot(&a.run_id)?;
+                let slot = self.slot(&a.run_id).await?;
                 let status = slot
                     .lock()
                     .await

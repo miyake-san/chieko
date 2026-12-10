@@ -147,7 +147,8 @@ Achados no **`kit-mcp`** que o spike expôs (não editei o crate):
 - O desconhecido que restava na ADR (C3: "o `rmcp` serve as revisões antigas?") está **fechado na prática**: sim, e como dual-era. Mas o `kit-mcp` **também** faz tudo isso e já está integrado aos 6 servidores e aos testes de paridade.
 - Trocar agora exigiria reimplementar por cima do `rmcp` justamente as divergências T1/U1/U4 que o contrato do Chieko (e o golden do Python) fixa, em troca de recursos que o Chieko não usa (HTTP, OAuth, resources, prompts).
 - A troca continua **reversível**: o `ToolHandler` é a costura. Critérios para reabrir: precisar de transporte HTTP/OAuth/resources/prompts, ou o custo de acompanhar novas revisões no `kit-mcp` passar a doer.
-- **Limite desta recomendação:** nenhum dos dois foi testado contra cliente real. Isso mantém a ADR-012 sem o "Accepted" definitivo no ponto C2, mas **não muda a escolha entre `kit-mcp` e `rmcp`**, porque os dois se comportam igual nos cenários de handshake.
+- **Atualização posterior (2026-12-10 — teste real com `echo`):** Ambos os servidores spike (`spike-kit` e `spike-rmcp`) foram conectados em cliente MCP real e responderam corretamente à ferramenta `echo` (`ping spike-kit` e `ping spike-rmcp`); a ferramenta destrutiva `wipe` não foi acionada por segurança. A escolha pelo `rmcp` foi consolidada na `ADR-012` (status `Accepted`).
+- **Limite original da recomendação:** na data inicial do spike, nenhum dos dois havia sido testado contra cliente real, mantendo o ponto C2 aberto naquele momento.
 
 ## 4. Comandos executados (todos com `CARGO_TARGET_DIR=target-spikes`, um por vez)
 
@@ -180,7 +181,7 @@ Observações do ambiente:
 
 ## 5. NÃO verificado
 
-- **Clientes reais (Claude Desktop/Code, Copilot, Cursor).** Não executei nenhum cliente. Tentei ler `~/Library/Logs/Claude/mcp.log`: **não contém** `protocolVersion` nem `server/discover`. Logo **não sei** qual versão cada cliente envia nem se sonda com `server/discover`. (Copilot e Cursor: não procurei logs.) É a pergunta C2 da ADR-012 e continua aberta.
+- **Clientes reais (Claude Desktop/Code, Copilot, Cursor).** Na rodada inicial do spike nenhum cliente real foi executado (`~/Library/Logs/Claude/mcp.log` não registrava `protocolVersion` nem `server/discover`). Em 2026-12-10, `spike-kit` e `spike-rmcp` foram conectados em cliente real e responderam à tool `echo` (`ping spike-kit`, `ping spike-rmcp`; `wipe` intencionalmente não executada). A captura detalhada de cabeçalhos/negociação de cada cliente específico (Copilot/Cursor) permanece como verificação complementar opcional na transição.
 - **Qual lista de versões um servidor dual-era deve anunciar em `supportedVersions`/`data.supported`** (achado K1): comparei os dois servidores, não reli a spec primária neste spike.
 - **Spec `2026-07-28` e `ping`** (K2): afirmo a remoção com base na ADR-012 / revisão anterior, não reli a spec aqui.
 - **OKF v0.3 e YAML 1.2**: não li a especificação do OKF; a conformidade com 1.2 foi medida contra o core schema (YAML 1.2.2) escrito por mim em `yaml-expect-1.2.json`. Erros nessa expectativa afetam a coluna "= YAML 1.2".
