@@ -13,6 +13,7 @@ use std::collections::HashSet;
 
 use crate::models::Entity;
 use crate::models::EntityType;
+use crate::models::GraphError;
 
 /// Padrões de regex para cada tipo de entidade.
 /// A ordem define a prioridade no dedup (primeiro vence).
@@ -29,22 +30,51 @@ pub static PATTERNS: &[(&str, &str)] = &[
 /// Extrator de entidades baseado em regex.
 ///
 /// Síncrono, sem estado, thread-safe.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct EntityExtractor {
     compiled: Vec<(EntityType, Regex)>,
 }
 
+impl Default for EntityExtractor {
+    /// Equivale a [`EntityExtractor::new`] (antes, o `derive(Default)` produzia um
+    /// extrator **sem padrões**, que nunca extraía nada).
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EntityExtractor {
-    /// Cria um novo extrator com os padrões padrão.
-    #[must_use]
-    #[allow(clippy::unwrap_used)]
-    pub fn new() -> Self {
+    /// Cria um novo extrator com os padrões padrão, falhando de forma explícita
+    /// se algum padrão de [`PATTERNS`] não compilar.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::InvalidPattern`] se alguma regex estática for inválida.
+    pub fn try_new() -> Result<Self, GraphError> {
         let compiled = PATTERNS
             .iter()
             .map(|(name, pattern)| {
-                let entity_type = EntityType::parse(name);
-                let regex = Regex::new(pattern).unwrap();
-                (entity_type, regex)
+                Regex::new(pattern)
+                    .map(|regex| (EntityType::parse(name), regex))
+                    .map_err(|e| GraphError::InvalidPattern(format!("{name}: {e}")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self { compiled })
+    }
+
+    /// Cria um novo extrator com os padrões padrão (infalível, mantém a assinatura original).
+    ///
+    /// Os padrões são constantes estáticas cobertas por teste (`all_static_patterns_compile`);
+    /// caso um deles um dia não compile, ele é **omitido** em vez de causar pânico.
+    /// Use [`EntityExtractor::try_new`] para obter o erro explicitamente.
+    #[must_use]
+    pub fn new() -> Self {
+        let compiled = PATTERNS
+            .iter()
+            .filter_map(|(name, pattern)| {
+                Regex::new(pattern)
+                    .ok()
+                    .map(|regex| (EntityType::parse(name), regex))
             })
             .collect();
         Self { compiled }
@@ -100,6 +130,31 @@ fn trim_trailing_punctuation(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_static_patterns_compile() {
+        let extractor = EntityExtractor::try_new().unwrap();
+        assert_eq!(extractor.compiled.len(), PATTERNS.len());
+        // `new()` não omite nenhum padrão enquanto `try_new()` for Ok.
+        assert_eq!(EntityExtractor::new().compiled.len(), PATTERNS.len());
+    }
+
+    #[test]
+    fn default_extractor_is_equivalent_to_new() {
+        let text = "Visit https://example.com or NASA v1.2.3";
+        let from_default: Vec<_> = EntityExtractor::default()
+            .extract(text)
+            .into_iter()
+            .map(|e| (e.name, e.entity_type))
+            .collect();
+        let from_new: Vec<_> = EntityExtractor::new()
+            .extract(text)
+            .into_iter()
+            .map(|e| (e.name, e.entity_type))
+            .collect();
+        assert!(!from_default.is_empty(), "default() não pode ser vazio");
+        assert_eq!(from_default, from_new);
+    }
 
     #[test]
     fn trim_trailing_punctuation_basic() {

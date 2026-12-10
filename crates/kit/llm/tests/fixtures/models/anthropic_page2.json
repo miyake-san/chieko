@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "type": "model",
+      "id": "claude-example-legacy",
+      "display_name": "Claude Example Legacy",
+      "created_at": "2025-01-01T00:00:00Z",
+      "max_input_tokens": 200000,
+      "max_tokens": 8192,
+      "deprecated_at": "2026-08-01T00:00:00Z"
+    }
+  ],
+  "has_more": false,
+  "first_id": "claude-example-legacy",
+  "last_id": "claude-example-legacy"
+}

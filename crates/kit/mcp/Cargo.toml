@@ -1,6 +1,6 @@
 [package]
 name = "kit-mcp"
-description = "Servidor MCP stdio atrás de costura estável (engine padrão: rmcp 3.13): tools estáticas, orçamento, modo somente-leitura, stdout limpo."
+description = "Servidor MCP stdio atrás de costura estável sobre rmcp 3.13: tools estáticas, orçamento, modo somente-leitura, stdout limpo."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,8 @@ repository.workspace = true
 keywords = ["mcp", "json-rpc", "stdio", "agents"]
 categories = ["network-programming"]
 
-[features]
-default = ["rmcp-engine"]
-rmcp-engine = ["dep:rmcp"]
-
 [dependencies]
-rmcp = { version = "3.13", default-features = false, features = ["server", "transport-io"], optional = true }
+rmcp = { version = "3.13", default-features = false, features = ["server", "transport-io"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

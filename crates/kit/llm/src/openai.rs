@@ -11,6 +11,9 @@ use crate::capabilities::{Capabilities, CapabilityTable};
 use crate::error::ProviderError;
 use crate::http::{AuthScheme, HttpConfig, SseDecoder, Transport};
 use crate::ids::{ModelId, ProviderId};
+use crate::models::{
+    ModelInfo, ModelLister, Pager, parse_openai_models, parse_openrouter_models, query,
+};
 use crate::provider::{LlmEventStream, LlmProvider};
 use crate::secret::{Secret, redact_text, sanitize_value};
 use crate::sse::SseEvent;
@@ -69,6 +72,41 @@ impl OpenAiPreset {
     pub fn config(self, api_key: Secret) -> HttpConfig {
         HttpConfig::new(self.base_url(), Some(api_key), AuthScheme::Bearer)
     }
+
+    /// Formato de listagem de modelos do preset (ADR-016).
+    pub fn listing(self) -> OpenAiListing {
+        match self {
+            Self::OpenRouter => OpenAiListing::openrouter(),
+            Self::OpenAi | Self::NvidiaNim | Self::Xai => OpenAiListing::Plain,
+        }
+    }
+}
+
+/// Como [`ModelLister::list_models`] lista modelos num endpoint OpenAI-wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenAiListing {
+    /// `GET {base}/models` numa página só, formato OpenAI (`data[].id`). Padrão de [`OpenAiWireAdapter::new`].
+    #[default]
+    Plain,
+    /// OpenRouter: `GET {base}/models?limit={page_size}&offset={n}`, formato OpenRouter (preço,
+    /// contexto, `supported_parameters`). Para quando a página vem com menos (ou mais) itens que
+    /// `page_size`.
+    OpenRouter {
+        /// Itens por página (`limit`); documentado até 1000.
+        page_size: u32,
+    },
+}
+
+impl OpenAiListing {
+    /// `page_size` padrão do OpenRouter (padrão documentado do endpoint).
+    pub const OPENROUTER_PAGE_SIZE: u32 = 500;
+
+    /// OpenRouter com [`Self::OPENROUTER_PAGE_SIZE`].
+    pub fn openrouter() -> Self {
+        Self::OpenRouter {
+            page_size: Self::OPENROUTER_PAGE_SIZE,
+        }
+    }
 }
 
 /// Adapter OpenAI-wire.
@@ -79,6 +117,7 @@ pub struct OpenAiWireAdapter {
     transport: Transport,
     capabilities: CapabilityTable,
     stream_usage: bool,
+    listing: OpenAiListing,
 }
 
 impl OpenAiWireAdapter {
@@ -94,16 +133,21 @@ impl OpenAiWireAdapter {
             transport: Transport::new(config)?,
             capabilities: CapabilityTable::new(),
             stream_usage: true,
+            listing: OpenAiListing::Plain,
         })
     }
 
-    /// Adapter de um preset: mesma `base_url`/auth/headers de [`OpenAiPreset::config`].
+    /// Adapter de um preset: mesma `base_url`/auth/headers de [`OpenAiPreset::config`] e o formato
+    /// de listagem de [`OpenAiPreset::listing`].
     pub fn from_preset(
         preset: OpenAiPreset,
         api_key: Secret,
         api: OpenAiApi,
     ) -> Result<Self, ProviderError> {
-        Self::new(preset.provider_id(), api, &preset.config(api_key))
+        Ok(
+            Self::new(preset.provider_id(), api, &preset.config(api_key))?
+                .with_listing(preset.listing()),
+        )
     }
 
     /// `https://api.openai.com/v1`.
@@ -119,7 +163,10 @@ impl OpenAiWireAdapter {
     ) -> Result<Self, ProviderError> {
         let mut config = OpenAiPreset::OpenRouter.config(api_key);
         config.extra_headers = attribution;
-        Self::new(OpenAiPreset::OpenRouter.provider_id(), api, &config)
+        Ok(
+            Self::new(OpenAiPreset::OpenRouter.provider_id(), api, &config)?
+                .with_listing(OpenAiPreset::OpenRouter.listing()),
+        )
     }
 
     /// NVIDIA NIM hospedado (`https://integrate.api.nvidia.com/v1`), Chat Completions.
@@ -144,6 +191,26 @@ impl OpenAiWireAdapter {
     pub fn with_stream_usage(mut self, enabled: bool) -> Self {
         self.stream_usage = enabled;
         self
+    }
+
+    /// Formato de listagem de modelos (ex.: OpenRouter atrás de `new` com `base_url` própria).
+    #[must_use]
+    pub fn with_listing(mut self, listing: OpenAiListing) -> Self {
+        self.listing = listing;
+        self
+    }
+
+    /// `GET` de listagem; 404 = endpoint compatível sem listagem → `Unsupported("listing")`.
+    async fn listing_get(&self, path_and_query: &str) -> Result<Value, ProviderError> {
+        self.transport
+            .get_json(path_and_query)
+            .await
+            .map_err(|e| match e {
+                ProviderError::BadRequest { status: 404, .. } => {
+                    ProviderError::Unsupported("listing".to_owned())
+                }
+                other => other,
+            })
     }
 
     fn path(&self) -> &'static str {
@@ -195,6 +262,42 @@ impl LlmProvider for OpenAiWireAdapter {
                 .transport
                 .spawn_sse(response, ResponsesDecoder::default()),
         })
+    }
+}
+
+impl ModelLister for OpenAiWireAdapter {
+    async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
+        let mut pager = Pager::new();
+        match self.listing {
+            OpenAiListing::Plain => {
+                let value = self.listing_get("/models").await?;
+                pager.push_page(parse_openai_models(&value)?, None)?;
+            }
+            OpenAiListing::OpenRouter { page_size } => {
+                let size = page_size.max(1);
+                let limit = size.to_string();
+                let mut offset: u64 = 0;
+                loop {
+                    let path = format!(
+                        "/models?{}",
+                        query(&[("limit", &limit), ("offset", &offset.to_string())])
+                    );
+                    let value = self.listing_get(&path).await?;
+                    let raw = value
+                        .get("data")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len) as u64;
+                    let page = parse_openrouter_models(&value)?;
+                    // Página "cheia" = pode haver mais; menos (ou mais, servidor ignorou `limit`) = fim.
+                    let next = (raw == u64::from(size)).then(|| (offset + raw).to_string());
+                    if pager.push_page(page, next)?.is_none() {
+                        break;
+                    }
+                    offset += raw;
+                }
+            }
+        }
+        Ok(pager.finish(&self.id, |s| self.transport.redact(s)))
     }
 }
 

@@ -7,6 +7,7 @@
 //! | `Search`, `CallLlm` | o **harness** (usa a busca e o modelo que já tem) |
 //! | `Fetch` | o executor, via [`Fetcher`] (guard SSRF, teto de bytes, só texto) |
 //! | `Persist` | o executor, via [`Persister`] |
+//! | `ExportMemory` | o executor, via [`MemoryExportSink`] (default [`NoopMemoryExporter`]) |
 //!
 //! O driver roda sozinho tudo que é do executor e para quando só resta trabalho do harness. O
 //! trabalho em aberto vem de [`ResearchState::outstanding`] (derivado do estado, não do último
@@ -43,6 +44,7 @@ use chrono::{DateTime, Utc};
 use kit_fsm::{EventStore, FsmError, Machine, Seq, StoreError};
 use kit_web_fetch::{ContentKind, Fetcher};
 
+use crate::export::{MemoryExportSink, NoopMemoryExporter};
 use crate::persist::Persister;
 use crate::task::{Status, Submission, Task, task_id};
 
@@ -97,6 +99,16 @@ pub struct HarnessDriver<F, P, S: EventStore> {
     store: Arc<Mutex<S>>,
     fetcher: F,
     persister: P,
+    /// Porta de exportação de memória (ADR-015). Trait object: os parâmetros genéricos do driver
+    /// não mudam, então `chieko-mcp-harness` compila sem alteração.
+    exporter: Arc<dyn MemoryExportSink>,
+    /// Relógio do executor (o reducer nunca lê o relógio). Injetável para testes determinísticos;
+    /// o instante escolhido é gravado no log (`Persisted.at`), então replay é fiel.
+    clock: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+}
+
+fn system_clock() -> Arc<dyn Fn() -> DateTime<Utc> + Send + Sync> {
+    Arc::new(Utc::now)
 }
 
 impl<F, P, S: EventStore> std::fmt::Debug for HarnessDriver<F, P, S> {
@@ -181,6 +193,8 @@ where
             store: Arc::new(Mutex::new(store)),
             fetcher,
             persister,
+            exporter: Arc::new(NoopMemoryExporter),
+            clock: system_clock(),
         })
     }
 
@@ -216,6 +230,24 @@ where
         self.state = next;
         self.last_seq = stored;
         Ok(())
+    }
+
+    /// Liga a exportação de memória (ADR-015). Sem chamar isto, [`NoopMemoryExporter`] mantém o
+    /// comportamento anterior: nada é escrito e a pesquisa vai a `Phase::Done`.
+    #[must_use]
+    pub fn with_memory_exporter<E: MemoryExportSink + 'static>(mut self, exporter: E) -> Self {
+        self.exporter = Arc::new(exporter);
+        self
+    }
+
+    /// Injeta o relógio do executor (o padrão é `Utc::now`). O instante escolhido entra no log.
+    #[must_use]
+    pub fn with_clock<C>(mut self, clock: C) -> Self
+    where
+        C: Fn() -> DateTime<Utc> + Send + Sync + 'static,
+    {
+        self.clock = Arc::new(clock);
+        self
     }
 
     /// Identificador da pesquisa.
@@ -343,7 +375,7 @@ where
                         task_id: id,
                         request,
                     }),
-                    Effect::Fetch { .. } | Effect::Persist(_) => None,
+                    Effect::Fetch { .. } | Effect::Persist(_) | Effect::ExportMemory(_) => None,
                 }
             })
             .collect()
@@ -375,9 +407,22 @@ where
                 },
             },
             Effect::Persist(op) => match self.persister.persist_async(&self.run_id, op).await {
-                Ok(()) => Event::Persisted,
+                Ok(()) => Event::Persisted { at: (self.clock)() },
                 Err(error) => Event::EffectFailed { effect, error },
             },
+            // Efeito de exportação: nunca apaga o que o `Persister` já gravou; uma falha aqui
+            // vira `EffectFailed` e a máquina decide retry/não-fatal.
+            Effect::ExportMemory(op) => {
+                let exporter = Arc::clone(&self.exporter);
+                match exporter.export_boxed(&self.run_id, op).await {
+                    Ok(report) => Event::MemoryExported {
+                        files: report.files,
+                        written: report.written,
+                        projection_sha256: report.projection_sha256,
+                    },
+                    Err(error) => Event::EffectFailed { effect, error },
+                }
+            }
             Effect::Search { .. } | Effect::CallLlm(_) => return Ok(()),
         };
         self.apply(&event).await
@@ -405,7 +450,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use chieko_research::{Hit, LlmRequest, PersistOp};
+    use chieko_research::{ExportOp, Hit, LlmRequest, PersistOp};
     use kit_fsm::MemoryStore;
     use kit_web_fetch::{FetchError, Fetched};
     use serde_json::json;
@@ -1010,5 +1055,320 @@ mod tests {
     fn truncation_respects_char_boundaries() {
         assert_eq!(truncate_chars("ação".into(), 2), "aç");
         assert_eq!(truncate_chars("abc".into(), 10), "abc");
+    }
+
+    // ── exportação de memória (ADR-015) ──────────────────────────────────────────────────
+
+    /// Sink que registra chamadas/threads e pode falhar nas `fail_first` primeiras vezes.
+    /// `Clone` barato (compartilha o `Arc`), para poder ir para `spawn_blocking`.
+    #[derive(Default, Clone)]
+    struct SpyExporter(Arc<SpyInner>);
+
+    impl std::ops::Deref for SpyExporter {
+        type Target = SpyInner;
+
+        fn deref(&self) -> &SpyInner {
+            &self.0
+        }
+    }
+
+    #[derive(Default)]
+    struct SpyInner {
+        calls: AtomicUsize,
+        threads: Mutex<Vec<std::thread::ThreadId>>,
+        seen: Mutex<Vec<ExportOp>>,
+        fail_first: AtomicUsize,
+    }
+
+    impl crate::MemoryExportSink for SpyExporter {
+        fn export(&self, _run_id: &str, op: &ExportOp) -> Result<crate::ExportReport, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.threads
+                .lock()
+                .unwrap()
+                .push(std::thread::current().id());
+            self.seen.lock().unwrap().push(op.clone());
+            if self.fail_first.load(Ordering::SeqCst) > 0 {
+                self.fail_first.fetch_sub(1, Ordering::SeqCst);
+                return Err("bundle travado".into());
+            }
+            Ok(crate::ExportReport {
+                files: 3,
+                written: true,
+                projection_sha256: "spy-hash".into(),
+            })
+        }
+    }
+
+    /// Leva o fluxo harness até `Phase::Persisting` (relatório gravado, exportação pendente).
+    async fn drive_until_persisted<Pe>(d: &mut HarnessDriver<FakeFetcher, Pe, MemoryStore>)
+    where
+        Pe: crate::Persister,
+    {
+        let search = only_task(&d.start("q", ResearchConfig::default(), at()).await.unwrap());
+        let gap = only_task(
+            &d.submit(search_reply(&search, &["https://a.example/1"]))
+                .await
+                .unwrap(),
+        );
+        let synth = only_task(
+            &d.submit(llm_reply(&gap, json!({"need_more": false})))
+                .await
+                .unwrap(),
+        );
+        let status = d
+            .submit(llm_reply(&synth, json!({"report": "ok [1]"})))
+            .await
+            .unwrap();
+        // `status()` já roda o persist e, em seguida, a exportação.
+        let _ = status;
+    }
+
+    #[tokio::test]
+    async fn export_effect_uses_the_injected_clock_and_passes_the_report() {
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        let mut d = driver(fetcher(), &rec)
+            .with_memory_exporter(spy.clone())
+            .with_clock(at);
+
+        let status = d
+            .start("Como funciona X?", ResearchConfig::default(), at())
+            .await
+            .unwrap();
+        let search = only_task(&status);
+        let gap = only_task(
+            &d.submit(search_reply(&search, &["https://a.example/1"]))
+                .await
+                .unwrap(),
+        );
+        let synth = only_task(
+            &d.submit(llm_reply(&gap, json!({"need_more": false})))
+                .await
+                .unwrap(),
+        );
+        let status = d
+            .submit(llm_reply(&synth, json!({"report": "ok [1]"})))
+            .await
+            .unwrap();
+
+        assert!(matches!(status, Status::Done { .. }));
+        assert_eq!(spy.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(spy.seen.lock().unwrap().len(), 1);
+        assert_eq!(spy.seen.lock().unwrap()[0].report, "ok [1]");
+        assert_eq!(spy.seen.lock().unwrap()[0].completed_at, at());
+        assert_eq!(d.state().phase, Phase::Done);
+        assert!(d.state().export_error().is_none());
+    }
+
+    #[tokio::test]
+    async fn custom_sink_runs_on_the_current_thread_by_default() {
+        // Sem `OffThreadMediaExporter`, o sink roda na thread onde o driver é chamado.
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        let current = std::thread::current().id();
+        let mut d = driver(fetcher(), &rec).with_memory_exporter(spy.clone());
+        drive_until_persisted(&mut d).await;
+        assert_eq!(spy.threads.lock().unwrap().as_slice(), &[current]);
+    }
+
+    #[tokio::test]
+    async fn bundle_exporter_writes_files_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("bundle");
+        let rec = Recorder::default();
+        let exporter = crate::BundleMemoryExporter::new(&bundle);
+        let mut d = driver(fetcher(), &rec).with_memory_exporter(exporter);
+        drive_until_persisted(&mut d).await;
+
+        assert_eq!(d.state().phase, Phase::Done);
+        assert!(bundle.join("index.md").exists(), "bundle OKF escrito");
+        assert!(bundle.join("brief.md").exists());
+        assert!(bundle.join(crate::HASH_FILE).exists());
+        let first = std::fs::read_to_string(bundle.join("index.md")).unwrap();
+
+        // Reabrir do log e repetir: a exportação já foi concluída, então nada é re-executado.
+        let store = d.into_store();
+        let mut reopened = HarnessDriver::open("run-1", store, fetcher(), &rec).unwrap();
+        let status = reopened.status().await.unwrap();
+        assert!(matches!(status, Status::Done { .. }));
+        assert_eq!(
+            std::fs::read_to_string(bundle.join("index.md")).unwrap(),
+            first,
+            "bundle não muda no replay"
+        );
+    }
+
+    #[tokio::test]
+    async fn bundle_exporter_skips_when_projection_hash_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let op = chieko_research::ExportOp {
+            question: "q".into(),
+            report: "ok [1]".into(),
+            sources: Vec::new(),
+            started_at: at(),
+            completed_at: at(),
+        };
+        let exporter = crate::BundleMemoryExporter::new(dir.path().join("bundle"));
+
+        let first = exporter.export("run-1", &op).unwrap();
+        assert!(first.written);
+        assert!(first.files > 0);
+
+        let second = exporter.export("run-1", &op).unwrap();
+        assert!(!second.written, "mesma projeção → skip");
+        assert_eq!(second.files, 0);
+        assert_eq!(second.projection_sha256, first.projection_sha256);
+    }
+
+    #[tokio::test]
+    async fn without_exporter_configuration_nothing_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let rec = Recorder::default();
+        let mut d = driver(fetcher(), &rec);
+        drive_until_persisted(&mut d).await;
+
+        assert_eq!(d.state().phase, Phase::Done);
+        assert!(d.state().export_error().is_none());
+        assert_eq!(rec.saved.lock().unwrap().len(), 1);
+        let entries: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert!(entries.is_empty(), "nenhum bundle criado: {entries:?}");
+    }
+
+    #[tokio::test]
+    async fn export_failure_retries_then_finishes_without_losing_the_report() {
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        spy.fail_first.store(1, Ordering::SeqCst);
+        let mut d = driver(fetcher(), &rec).with_memory_exporter(spy.clone());
+        drive_until_persisted(&mut d).await;
+
+        assert_eq!(d.state().phase, Phase::Done, "falha de export é não-fatal");
+        assert_eq!(spy.calls.load(Ordering::SeqCst), 2, "retry limitado");
+        assert!(d.state().export_error().is_none(), "2ª tentativa deu certo");
+        assert_eq!(rec.saved.lock().unwrap().len(), 1, "relatório preservado");
+    }
+
+    #[tokio::test]
+    async fn exhausted_export_retries_finish_done_and_keep_the_persisted_report() {
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        spy.fail_first.store(10, Ordering::SeqCst);
+        let mut d = driver(fetcher(), &rec).with_memory_exporter(spy.clone());
+        drive_until_persisted(&mut d).await;
+
+        assert_eq!(d.state().phase, Phase::Done);
+        assert_eq!(d.state().export_error(), Some("bundle travado"));
+        assert_eq!(rec.saved.lock().unwrap().len(), 1);
+        assert_eq!(d.state().report.as_deref(), Some("ok [1]"));
+        assert_eq!(
+            spy.calls.load(Ordering::SeqCst),
+            3,
+            "1 tentativa + max_retries(2) = 3"
+        );
+    }
+
+    #[tokio::test]
+    async fn reopen_after_persist_replays_only_the_pending_export() {
+        // Log real produzido pela máquina: a gravação foi confirmada (`Persisted`) e a exportação
+        // ficou pendente (o processo caiu antes de executá-la).
+        let log = MemoryStore::default();
+        let mut run = kit_fsm::Run::<ResearchMachine, MemoryStore>::open("run-1", log).unwrap();
+        run.apply(&Event::Started {
+            at: at(),
+            question: "q".into(),
+            cfg: ResearchConfig::default(),
+        })
+        .unwrap();
+        run.apply(&Event::SearchReturned {
+            query: "q".into(),
+            hits: vec![Hit {
+                url: "https://a.example/1".into(),
+                title: None,
+            }],
+        })
+        .unwrap();
+        run.apply(&Event::Fetched {
+            url: "https://a.example/1".into(),
+            title: None,
+            text: "texto".into(),
+        })
+        .unwrap();
+        run.apply(&Event::LlmReplied {
+            output: json!({"need_more": false}),
+        })
+        .unwrap();
+        run.apply(&Event::LlmReplied {
+            output: json!({"report": "ok [1]"}),
+        })
+        .unwrap();
+        run.apply(&Event::Persisted { at: at() }).unwrap();
+        assert_eq!(
+            run.state().phase,
+            Phase::Persisting,
+            "exportação pendente após a queda"
+        );
+
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        let mut reopened = HarnessDriver::open("run-1", run.into_store(), fetcher(), &rec)
+            .unwrap()
+            .with_memory_exporter(spy.clone())
+            .with_clock(at);
+        let status = reopened.status().await.unwrap();
+
+        assert!(matches!(status, Status::Done { .. }));
+        assert_eq!(
+            spy.calls.load(Ordering::SeqCst),
+            1,
+            "só a exportação pendente"
+        );
+        assert!(
+            rec.saved.lock().unwrap().is_empty(),
+            "o persist já concluído não é re-executado"
+        );
+    }
+
+    #[tokio::test]
+    async fn off_thread_exporter_runs_on_a_blocking_thread() {
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        let sink = crate::OffThreadMemoryExporter(spy.clone());
+        let caller = std::thread::current().id();
+        let mut d = driver(fetcher(), &rec).with_memory_exporter(sink);
+        drive_until_persisted(&mut d).await;
+
+        let threads = spy.threads.lock().unwrap().clone();
+        assert_eq!(threads.len(), 1);
+        assert_ne!(
+            threads[0], caller,
+            "exportou em spawn_blocking, não na thread async"
+        );
+    }
+
+    #[tokio::test]
+    async fn export_effect_is_not_a_harness_task() {
+        let rec = Recorder::default();
+        let spy = SpyExporter::default();
+        let mut d = driver(fetcher(), &rec).with_memory_exporter(spy.clone());
+        let search = only_task(&d.start("q", ResearchConfig::default(), at()).await.unwrap());
+        let gap = only_task(
+            &d.submit(search_reply(&search, &["https://a.example/1"]))
+                .await
+                .unwrap(),
+        );
+        let synth = only_task(
+            &d.submit(llm_reply(&gap, json!({"need_more": false})))
+                .await
+                .unwrap(),
+        );
+        // Antes de submeter a síntese, a exportação ainda não existe; depois, ela roda sozinha e
+        // nunca aparece como `Task` para o harness.
+        let status = d
+            .submit(llm_reply(&synth, json!({"report": "ok [1]"})))
+            .await
+            .unwrap();
+        assert!(matches!(status, Status::Done { .. }));
+        assert_eq!(spy.calls.load(Ordering::SeqCst), 1);
     }
 }

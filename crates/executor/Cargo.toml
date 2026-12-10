@@ -14,6 +14,8 @@ chrono.workspace = true
 kit-fsm.workspace = true
 # Modo BYOK (`src/byok.rs`): contrato de provider LLM e roteador determinístico (ADR-014).
 kit-llm = { path = "../kit/llm" }
+# Exportação de memória portátil (ADR-015; efeito `ExportMemory`).
+kit-memory-export = { path = "../kit/memory-export" }
 kit-router = { path = "../kit/router" }
 kit-web-fetch.workspace = true
 serde.workspace = true

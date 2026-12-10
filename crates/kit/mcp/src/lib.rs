@@ -1,10 +1,9 @@
 //! Servidor MCP sobre **stdio** atrás de uma costura estável ([`Server`], [`ToolSpec`],
 //! [`ToolHandler`]).
 //!
-//! Conforme a [ADR-012](../../../docs/adr/ADR-012-binary-topology-and-mcp-transport.md), o motor
-//! padrão (`rmcp-engine`, habilitado por default) delega o protocolo ao SDK oficial `rmcp` 3.13,
-//! preservando o contrato do produto sem expor tipos do SDK aos seis servidores. Durante a janela de
-//! transição (etapa 5.4), `--no-default-features` mantém o motor legado enxuto como rollback.
+//! Conforme a [ADR-012](../../../docs/adr/ADR-012-binary-topology-and-mcp-transport.md), o crate
+//! delega o protocolo ao SDK oficial `rmcp` 3.13 (`rmcp_engine`), preservando o contrato do
+//! produto sem expor tipos do SDK aos seis servidores.
 //!
 //! Garantias:
 //!
@@ -25,9 +24,6 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
 
-#[cfg(not(feature = "rmcp-engine"))]
-mod legacy_engine;
-#[cfg(feature = "rmcp-engine")]
 mod rmcp_engine;
 
 /// Revisões *legacy* (com `initialize`) que este servidor fala (mais nova por último).
@@ -45,13 +41,6 @@ pub const ALL_SUPPORTED_PROTOCOLS: &[&str] = &[
 
 /// Revisões *modern* (versão por requisição, sem `initialize`).
 pub const MODERN_PROTOCOLS: &[&str] = &["2026-07-28"];
-
-#[cfg(not(feature = "rmcp-engine"))]
-const META_PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
-#[cfg(not(feature = "rmcp-engine"))]
-const META_CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
-#[cfg(not(feature = "rmcp-engine"))]
-const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
 
 /// Código do `UnsupportedProtocolVersionError` (spec `2026-07-28`, página de versionamento).
 pub const UNSUPPORTED_PROTOCOL_VERSION: i32 = -32022;
@@ -118,7 +107,6 @@ impl ToolOutput {
         &self.0
     }
 
-    #[cfg(feature = "rmcp-engine")]
     pub(crate) fn into_string(self) -> String {
         self.0
     }
@@ -402,13 +390,18 @@ mod tests {
     #[tokio::test]
     async fn initialize_negotiates_protocol_version() {
         let s = server();
-        let r = rpc(&s, init_msg(1, "2025-03-26")).await;
-        assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(r["result"]["serverInfo"]["name"], "t");
+        for &version in SUPPORTED_PROTOCOLS {
+            let r = rpc(&s, init_msg(1, version)).await;
+            assert_eq!(r["result"]["protocolVersion"], version);
+            assert_eq!(r["result"]["serverInfo"]["name"], "t");
+            assert_eq!(r["result"]["serverInfo"]["version"], "0.0.1");
+            assert!(r["result"]["capabilities"]["tools"].is_object());
+            // legacy não carrega resultType
+            assert!(r["result"].get("resultType").is_none());
+        }
         // versão desconhecida → a mais nova com handshake que sabemos
         let r = rpc(&s, init_msg(2, "2099-01-01")).await;
         assert_eq!(r["result"]["protocolVersion"], "2025-11-25");
-        // legacy não carrega resultType
         assert!(r["result"].get("resultType").is_none());
     }
 
@@ -628,26 +621,16 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        #[cfg(feature = "rmcp-engine")]
-        {
-            // rmcp ignora JSON malformado em silêncio e segue atendendo a sessão.
-            assert_eq!(frames.len(), 2);
-            assert_eq!(frames[0]["result"]["protocolVersion"], "2025-06-18");
-            assert_eq!(frames[1]["result"]["tools"].as_array().unwrap().len(), 2);
-        }
-        #[cfg(not(feature = "rmcp-engine"))]
-        {
-            assert_eq!(frames.len(), 3);
-            assert_eq!(frames[1]["error"]["code"], -32700);
-            assert_eq!(frames[2]["result"]["tools"].as_array().unwrap().len(), 2);
-        }
+        // rmcp ignora JSON malformado em silêncio e segue atendendo a sessão.
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(frames[1]["result"]["tools"].as_array().unwrap().len(), 2);
         assert!(
             frames.iter().all(|f| f["jsonrpc"] == "2.0"),
             "todo byte é frame JSON-RPC"
         );
     }
 
-    #[cfg(feature = "rmcp-engine")]
     #[tokio::test]
     async fn rmcp_stdio_rejects_bare_requests_without_initialize_or_meta() {
         let s = server();
@@ -668,6 +651,110 @@ mod tests {
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[0]["error"]["code"], -32602);
         assert_eq!(frames[1]["error"]["code"], -32602);
+    }
+
+    #[tokio::test]
+    async fn serve_legacy_and_modern_sessions_end_to_end() {
+        let s = server().read_only(true);
+        let legacy_input = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n",
+            init_msg(1, "2024-11-05"),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"ok"}}}),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wipe"}}),
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"missing"}}),
+        );
+        let mut legacy_out = Vec::new();
+        s.serve(BufReader::new(legacy_input.as_bytes()), &mut legacy_out)
+            .await
+            .unwrap();
+        let legacy_frames: Vec<Value> = String::from_utf8(legacy_out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(legacy_frames.len(), 5);
+        assert_eq!(legacy_frames[0]["result"]["protocolVersion"], "2024-11-05");
+        let list_tools = legacy_frames[1]["result"]["tools"].as_array().unwrap();
+        assert!(
+            list_tools
+                .iter()
+                .all(|t| t["inputSchema"].get("$schema").is_none())
+        );
+        assert_eq!(list_tools[0]["annotations"]["readOnlyHint"], true);
+        assert_eq!(list_tools[1]["annotations"]["readOnlyHint"], false);
+        assert_eq!(legacy_frames[2]["result"]["content"][0]["text"], "ok");
+        assert_eq!(legacy_frames[2]["result"]["isError"], false);
+        assert_eq!(legacy_frames[3]["result"]["isError"], true);
+        assert_eq!(
+            legacy_frames[4]["result"]["content"][0]["text"],
+            "Unknown tool: missing"
+        );
+        assert_eq!(legacy_frames[4]["result"]["isError"], false);
+
+        let modern_input = format!(
+            "{}\n{}\n{}\n{}\n",
+            json!({"jsonrpc":"2.0","id":10,"method":"server/discover","params":{"_meta":{PV:"2026-07-28",CC:{}}}}),
+            json!({"jsonrpc":"2.0","id":11,"method":"ping","params":{"_meta":{PV:"2026-07-28",CC:{}}}}),
+            json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"_meta":{PV:"2026-07-28",CC:{}},"name":"echo","arguments":{"text":"hi"}}}),
+            json!({"jsonrpc":"2.0","id":13,"method":"tools/list","params":{"_meta":{PV:"2099-01-01",CC:{}}}}),
+        );
+        let mut modern_out = Vec::new();
+        s.serve(BufReader::new(modern_input.as_bytes()), &mut modern_out)
+            .await
+            .unwrap();
+        let modern_frames: Vec<Value> = String::from_utf8(modern_out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(modern_frames.len(), 4);
+        assert_eq!(modern_frames[0]["result"]["resultType"], "complete");
+        // Em rmcp 3.13, `ping` responde `{}` mesmo quando recebe `_meta` moderno (achado K2).
+        assert_eq!(modern_frames[1]["result"], json!({}));
+        assert_eq!(modern_frames[2]["result"]["resultType"], "complete");
+        assert_eq!(modern_frames[2]["result"]["content"][0]["text"], "hi");
+        assert_eq!(
+            modern_frames[3]["error"]["code"],
+            UNSUPPORTED_PROTOCOL_VERSION
+        );
+        assert_eq!(
+            modern_frames[3]["error"]["data"]["supported"],
+            json!(ALL_SUPPORTED_PROTOCOLS)
+        );
+        assert_eq!(modern_frames[3]["error"]["data"]["requested"], "2099-01-01");
+    }
+
+    #[tokio::test]
+    async fn helpers_and_malformed_schema_validation() {
+        let json_out = ToolOutput::json(&json!({"ok": true, "n": 1})).unwrap();
+        let parsed: Value = serde_json::from_str(json_out.as_str()).unwrap();
+        assert_eq!(parsed, json!({"ok": true, "n": 1}));
+
+        let ok = blocking(|| Ok(ToolOutput::text("done"))).await.unwrap();
+        assert_eq!(ok.as_str(), "done");
+        let panicked = blocking::<()>(|| panic!("boom")).await;
+        assert!(matches!(panicked, Err(ToolError::Failed(_))));
+
+        let s = server();
+        let unknown_method = rpc(
+            &s,
+            json!({"jsonrpc":"2.0","id":99,"method":"foo/bar","params":{}}),
+        )
+        .await;
+        assert!(unknown_method.get("error").is_some());
+
+        let invalid_json = [ToolSpec {
+            name: "bad",
+            description: "",
+            input_schema: "{not json",
+            mutating: false,
+        }];
+        assert_eq!(
+            validate_tools(&invalid_json),
+            Err(ToolTableError::BadSchema("bad"))
+        );
     }
 
     #[test]

@@ -1,0 +1,12 @@
+{
+  "models": [
+    {
+      "name": "models/gemini-example-pro",
+      "version": "001",
+      "displayName": "Gemini Example Pro",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": ["generateContent", "countTokens"]
+    }
+  ]
+}

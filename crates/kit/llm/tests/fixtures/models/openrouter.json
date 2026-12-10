@@ -1,0 +1,40 @@
+{
+  "data": [
+    {
+      "id": "vendor-a/model-chat",
+      "canonical_slug": "vendor-a/model-chat-2026",
+      "name": "Vendor A: Model Chat",
+      "created": 1767225600,
+      "description": "Modelo de texto de exemplo.",
+      "context_length": 131072,
+      "architecture": {
+        "modality": "text+image->text",
+        "input_modalities": ["text", "image"],
+        "output_modalities": ["text"],
+        "tokenizer": "Other"
+      },
+      "pricing": { "prompt": "0.0000003", "completion": "0.0000015", "request": "0", "image": "0" },
+      "top_provider": { "context_length": 131072, "max_completion_tokens": 16384, "is_moderated": false },
+      "per_request_limits": null,
+      "supported_parameters": ["max_tokens", "temperature", "tools", "tool_choice", "response_format", "structured_outputs"]
+    },
+    {
+      "id": "vendor-b/model-free:free",
+      "name": "Vendor B: Free",
+      "context_length": 32768,
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "0", "completion": "0" },
+      "top_provider": { "context_length": 32768, "max_completion_tokens": null, "is_moderated": true },
+      "supported_parameters": ["max_tokens", "temperature"]
+    },
+    {
+      "id": "vendor-c/image-gen",
+      "name": "Vendor C: Image",
+      "context_length": 4096,
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["image"] },
+      "pricing": { "prompt": "0.000001", "completion": "0.00004" },
+      "top_provider": { "context_length": 4096, "max_completion_tokens": null, "is_moderated": false },
+      "supported_parameters": []
+    }
+  ]
+}

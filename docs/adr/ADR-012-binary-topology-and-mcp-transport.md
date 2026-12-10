@@ -265,9 +265,11 @@ the old engine is one cargo feature away until it is removed. The cost-only argu
       `crates/parity-tests` (22/22 passed, 1 ignored `FINDING-3a`) against the five rebuilt MCP
       binaries, all six MCP server suites unchanged, `fmt`/`clippy --workspace --all-targets -D warnings`
       green.
-   4. Both engines ship behind `rmcp-engine` (default = on; `--no-default-features` keeps `legacy_engine`
+   4. ~~Both engines ship behind `rmcp-engine` (default = on; `--no-default-features` keeps `legacy_engine`
       passing 15/15 unit tests + doctest for rollback during the transition window); remove legacy
-      engine in a follow-up cleanup.
+      engine in a follow-up cleanup.~~ **Done (2026-12-10):** `legacy_engine.rs` and the
+      `rmcp-engine` feature flag were removed; `rmcp` 3.13 is now the sole protocol engine behind
+      `kit-mcp` (`kit-mcp-cleanup-report.md`, 18 unit tests + doctest).
    5. Dual-era `supportedVersions`/`data.supported` (all 5 revisions) and `ping` are now handled by
       `rmcp` directly.
 6. **Verify with real shipped clients (C2):** on 2026-12-10, both `spike-kit` and `spike-rmcp` were

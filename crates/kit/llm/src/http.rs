@@ -450,6 +450,32 @@ impl Transport {
             .post(format!("{}{}", self.base, path))
             .headers(self.headers.clone())
             .body(bytes);
+        self.send(request).await
+    }
+
+    /// `GET {base}{path_and_query}` autenticado (mesmos headers de auth, sem `content-type`).
+    ///
+    /// Passa pela mesma guarda SSRF (resolvedor do cliente), sem redirects, com `request_timeout`
+    /// até os headers; erros não-2xx são tipados e redigidos como no `POST`. O chamador monta a
+    /// query já codificada (ver `models.rs`); a URL nunca entra nas mensagens de erro
+    /// (`without_url`). Use [`Transport::read_json`] para ler o corpo com limite de bytes.
+    pub(crate) async fn get(&self, path_and_query: &str) -> Result<Response, ProviderError> {
+        let mut headers = self.headers.clone();
+        headers.remove(CONTENT_TYPE);
+        let request = self
+            .client
+            .get(format!("{}{}", self.base, path_and_query))
+            .headers(headers);
+        self.send(request).await
+    }
+
+    /// `GET` + leitura do corpo JSON com limite (`max_body_bytes`) e timeout.
+    pub(crate) async fn get_json(&self, path_and_query: &str) -> Result<Value, ProviderError> {
+        let response = self.get(path_and_query).await?;
+        self.read_json(response).await.map(|(value, _)| value)
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Response, ProviderError> {
         let response = tokio::time::timeout(self.request_timeout, request.send())
             .await
             .map_err(|_| ProviderError::Timeout("aguardando resposta".into()))?
@@ -862,6 +888,48 @@ mod tests {
         let (dns, _) = fake("127.0.0.1");
         let t = Transport::with_lookup(&cfg, dns).unwrap();
         assert!(t.post("/x", &serde_json::json!({})).await.is_ok());
+    }
+
+    /// `SystemLookup` real (getaddrinfo do sistema), sem `FakeDns`: `localhost` só devolve loopback.
+    #[tokio::test]
+    async fn system_lookup_resolves_localhost_to_loopback_only() {
+        let addrs = SystemLookup.lookup("localhost".into()).await.unwrap();
+        assert!(!addrs.is_empty(), "localhost sem endereços");
+        assert!(
+            addrs.iter().all(|a| a.ip().to_canonical().is_loopback()),
+            "localhost do sistema devolveu endereço não-loopback: {addrs:?}"
+        );
+        // Todos passam no `Reach::Loopback` e nenhum passa no `Reach::Public`.
+        assert!(addrs.iter().all(|a| Reach::Loopback.permits(a.ip())));
+        assert!(addrs.iter().all(|a| !Reach::Public.permits(a.ip())));
+    }
+
+    /// Caminho completo com o resolvedor real: `Transport::new` (= `SystemLookup`) + GET autenticado.
+    #[tokio::test]
+    async fn system_lookup_get_to_localhost_with_opt_in_reaches_local_server() {
+        let port = tiny_server().await;
+        let mut cfg = HttpConfig::new(format!("http://localhost:{port}"), None, AuthScheme::None);
+        cfg.policy = EndpointPolicy::loopback();
+        let t = Transport::new(&cfg).unwrap();
+        assert_eq!(t.get_json("/models").await.unwrap(), serde_json::json!({}));
+        // Sem opt-in o mesmo endpoint é recusado antes de qualquer resolução.
+        cfg.policy = EndpointPolicy::default();
+        assert!(matches!(
+            Transport::new(&cfg),
+            Err(ProviderError::Blocked(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn get_is_blocked_at_dns_like_post() {
+        let (dns, calls) = fake("169.254.169.254");
+        let mut cfg = HttpConfig::new("https://llm.example/v1", None, AuthScheme::None);
+        cfg.policy = EndpointPolicy::loopback();
+        let t = Transport::with_lookup(&cfg, dns).unwrap();
+        let err = t.get("/models?pageSize=10").await.unwrap_err();
+        assert!(matches!(err, ProviderError::Blocked(_)), "{err:?}");
+        assert!(!err.to_string().contains("pageSize"), "URL vazou: {err}");
+        assert_eq!(calls.lock().unwrap().as_slice(), ["llm.example"]);
     }
 
     #[test]

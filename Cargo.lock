@@ -337,6 +337,7 @@ dependencies = [
  "chrono",
  "kit-fsm",
  "kit-llm",
+ "kit-memory-export",
  "kit-router",
  "kit-web-fetch",
  "serde",
@@ -1511,6 +1512,7 @@ dependencies = [
 name = "kit-fsm-sqlite"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "kit-fsm",
  "rusqlite",
  "serde",

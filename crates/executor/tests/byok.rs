@@ -1002,3 +1002,54 @@ async fn a_failing_search_is_submitted_as_an_error_and_the_machine_gives_up_by_i
     assert_eq!(llm.calls(), 0, "sem evidência a LLM nem é chamada");
     assert!(outcome.evaluation.is_none());
 }
+
+#[tokio::test]
+async fn byok_full_flow_exports_memory_bundle_and_keeps_status_done() {
+    let bundle_dir = tempfile::tempdir().unwrap();
+    let bundle = bundle_dir.path().join("memory");
+    let primary = Arc::new(Scripted::new("primary", vec![Reply::Research]));
+    let r = router(&[(candidate("primary", Locality::Local, 1), &primary)]);
+    let mut runner = ByokRunner::new(FakeSearch::default(), r);
+    let saved = Saved::default();
+
+    let exporter = chieko_executor::BundleMemoryExporter::new(&bundle);
+    let mut d = driver(&saved).with_memory_exporter(exporter).with_clock(at);
+    let outcome = runner
+        .run(&mut d, "Como funciona X?", ResearchConfig::default(), at())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        outcome.status,
+        Status::Done {
+            report: "X funciona assim [1].".into()
+        },
+        "a exportação não muda o Status"
+    );
+    assert_eq!(saved.0.lock().unwrap().len(), 1);
+    assert_eq!(d.state().phase, Phase::Done);
+    assert!(d.state().export_error().is_none(), "exportação concluída");
+
+    // O bundle existe no disco e é derivado do log (sem rede, relógio injetado).
+    assert!(bundle.join("index.md").exists());
+    assert!(bundle.join("brief.md").exists());
+    assert!(bundle.join(chieko_executor::HASH_FILE).exists());
+    let index = std::fs::read_to_string(bundle.join("index.md")).unwrap();
+    assert!(index.contains("okf_version"), "index: {index}");
+}
+
+#[tokio::test]
+async fn byok_without_exporter_keeps_the_previous_behaviour() {
+    let primary = Arc::new(Scripted::new("primary", vec![Reply::Research]));
+    let r = router(&[(candidate("primary", Locality::Cloud, 1), &primary)]);
+    let mut runner = ByokRunner::new(FakeSearch::default(), r);
+    let saved = Saved::default();
+    let mut d = driver(&saved);
+
+    let outcome = runner
+        .run(&mut d, "Como funciona X?", ResearchConfig::default(), at())
+        .await
+        .unwrap();
+    assert!(matches!(outcome.status, Status::Done { .. }));
+    assert_eq!(saved.0.lock().unwrap().len(), 1);
+}

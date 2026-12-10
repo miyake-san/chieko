@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! Idle → Searching{iter} → Fetching{iter} → Assessing{iter} ─┬→ Searching{iter+1}
-//!                                                            └→ Synthesizing → Persisting → Done
+//!                                                            └→ Synthesizing → Persisting
+//!                                                              → ExportMemory → Done
 //!                                                                  (qualquer estado) → Failed
 //! ```
 //!
@@ -122,6 +123,25 @@ pub struct PersistOp {
     pub started_at: DateTime<Utc>,
 }
 
+/// Exportação do resultado (ADR-015): memória portátil (OKF/Skill/Brief).
+///
+/// Só carrega dados que já estão no log (`Started.at` e `Persisted.at`) — o reducer nunca lê o
+/// relógio. O conteúdo é o mesmo relatório verificado gravado por [`PersistOp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportOp {
+    /// Pergunta original.
+    pub question: String,
+    /// Relatório verificado.
+    pub report: String,
+    /// Fontes, na ordem das citações.
+    pub sources: Vec<Evidence>,
+    /// Instante de início (do evento `Started`).
+    pub started_at: DateTime<Utc>,
+    /// Instante em que a gravação foi confirmada (do evento `Persisted`). Usado como
+    /// `generated.at` da projeção exportada.
+    pub completed_at: DateTime<Utc>,
+}
+
 /// Efeito colateral pedido pelo reducer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Effect {
@@ -139,6 +159,9 @@ pub enum Effect {
     CallLlm(LlmRequest),
     /// Gravar o resultado.
     Persist(PersistOp),
+    /// Exportar memória portátil do resultado (ADR-015). Falha aqui é **não-fatal**: o relatório
+    /// já está gravado pelo `Persist`.
+    ExportMemory(ExportOp),
 }
 
 /// Fato ocorrido no mundo externo.
@@ -174,8 +197,20 @@ pub enum Event {
         /// Saída (validada aqui contra [`GapCheck`]/[`Synthesis`]).
         output: serde_json::Value,
     },
-    /// Resultado gravado.
-    Persisted,
+    /// Resultado gravado. `at` é o relógio injetado pelo executor (vira `completed_at`).
+    Persisted {
+        /// Instante em que a gravação foi confirmada.
+        at: DateTime<Utc>,
+    },
+    /// Memória exportada (ADR-015). Carrega só o resumo do que foi escrito, para auditoria.
+    MemoryExported {
+        /// Arquivos escritos nesta exportação (0 quando o bundle já estava atualizado).
+        files: u32,
+        /// `true` se o bundle mudou; `false` se o hash era o mesmo (escrita pulada).
+        written: bool,
+        /// SHA-256 canônico (JCS) da projeção exportada (hex curto do `kit-memory-export`).
+        projection_sha256: String,
+    },
     /// Um efeito falhou. A máquina conta as falhas por efeito (não confia no executor).
     EffectFailed {
         /// O efeito que falhou (igual ao emitido).
@@ -192,7 +227,8 @@ impl Event {
             Self::SearchReturned { .. } => "SearchReturned",
             Self::Fetched { .. } => "Fetched",
             Self::LlmReplied { .. } => "LlmReplied",
-            Self::Persisted => "Persisted",
+            Self::Persisted { .. } => "Persisted",
+            Self::MemoryExported { .. } => "MemoryExported",
             Self::EffectFailed { .. } => "EffectFailed",
         }
     }
@@ -265,6 +301,10 @@ pub struct ResearchState {
     pub evidence: Vec<Evidence>,
     /// Relatório verificado, quando houver.
     pub report: Option<String>,
+    /// Instante confirmado pelo evento `Persisted` (pré-requisito da exportação).
+    persisted_at: Option<DateTime<Utc>>,
+    /// Motivo da falha de exportação, quando a política desistiu (não-fatal: a pesquisa conclui).
+    export_error: Option<String>,
     seen: BTreeSet<String>,
     to_fetch: BTreeSet<String>,
     failures: BTreeMap<String, u32>,
@@ -282,6 +322,7 @@ impl Effect {
             Self::CallLlm(LlmRequest::GapCheck { .. }) => "llm:gap-check".to_owned(),
             Self::CallLlm(LlmRequest::Synthesize { .. }) => "llm:synthesize".to_owned(),
             Self::Persist(_) => "persist".to_owned(),
+            Self::ExportMemory(_) => "export-memory".to_owned(),
         }
     }
 }
@@ -309,7 +350,13 @@ impl ResearchState {
                 evidence: self.evidence.clone(),
             })],
             Phase::Synthesizing => vec![Effect::CallLlm(synthesis_request(self))],
-            Phase::Persisting => vec![Effect::Persist(persist_op(self))],
+            // Duas etapas na mesma fase: gravar (Persist) e, só depois de `Persisted`, exportar.
+            // O flag vem do log (`Persisted.at`), então replay/reabertura não re-executa o que já
+            // foi concluído.
+            Phase::Persisting if self.persisted_at.is_none() => {
+                vec![Effect::Persist(persist_op(self))]
+            }
+            Phase::Persisting => vec![Effect::ExportMemory(export_op(self))],
             Phase::Idle | Phase::Done | Phase::Failed { .. } => Vec::new(),
         }
     }
@@ -323,6 +370,18 @@ impl ResearchState {
             | Phase::Assessing { iter } => *iter,
             _ => 0,
         }
+    }
+
+    /// Instante de conclusão gravado no log (`Persisted.at`), quando a gravação já foi confirmada.
+    #[must_use]
+    pub fn completed_at(&self) -> Option<DateTime<Utc>> {
+        self.persisted_at
+    }
+
+    /// Falha de exportação que esgotou os retries (não fatal: o relatório já está gravado).
+    #[must_use]
+    pub fn export_error(&self) -> Option<&str> {
+        self.export_error.as_deref()
     }
 
     /// Quantas vezes `effect` já falhou/foi rejeitado nesta rodada (0 = primeira tentativa).
@@ -349,6 +408,8 @@ impl Default for ResearchState {
             cfg: ResearchConfig::default(),
             evidence: Vec::new(),
             report: None,
+            persisted_at: None,
+            export_error: None,
             seen: BTreeSet::new(),
             to_fetch: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -472,8 +533,33 @@ impl Machine for ResearchMachine {
                     ..
                 },
             ) => Ok(llm_failed(state)),
-            (Phase::Persisting, Event::Persisted) => {
+            (Phase::Persisting, Event::Persisted { at }) if state.persisted_at.is_none() => {
                 let mut next = state.clone();
+                next.persisted_at = Some(*at);
+                // A fase continua `Persisting` até a exportação concluir (ou desistir).
+                let effect = Effect::ExportMemory(export_op(&next));
+                Ok((next, vec![effect]))
+            }
+            (Phase::Persisting, Event::MemoryExported { .. }) if state.persisted_at.is_some() => {
+                let mut next = state.clone();
+                next.phase = Phase::Done;
+                Ok((next, vec![]))
+            }
+            (
+                Phase::Persisting,
+                Event::EffectFailed {
+                    effect: effect @ Effect::ExportMemory(_),
+                    error,
+                },
+            ) if state.persisted_at.is_some() => {
+                let (next, failures) = bump(state, effect);
+                if failures <= next.cfg.max_retries {
+                    return Ok((next, vec![effect.clone()]));
+                }
+                // Não-fatal por decisão: o relatório já está no cofre. Conclui registrando o motivo
+                // (`ResearchState::export_error`) em vez de transformar a pesquisa em `Failed`.
+                let mut next = next;
+                next.export_error = Some(error.clone());
                 next.phase = Phase::Done;
                 Ok((next, vec![]))
             }
@@ -660,6 +746,16 @@ fn persist_op(state: &ResearchState) -> PersistOp {
     }
 }
 
+fn export_op(state: &ResearchState) -> ExportOp {
+    ExportOp {
+        question: state.question.clone(),
+        report: state.report.clone().unwrap_or_default(),
+        sources: state.evidence.clone(),
+        started_at: state.started_at.unwrap_or(DateTime::UNIX_EPOCH),
+        completed_at: state.persisted_at.unwrap_or(DateTime::UNIX_EPOCH),
+    }
+}
+
 /// Chave de contagem de falhas: o efeito **dentro da rodada** (a mesma consulta pode voltar).
 fn failure_key(state: &ResearchState, effect: &Effect) -> String {
     format!("{}#{}", state.iteration(), effect.key())
@@ -727,6 +823,11 @@ mod tests {
 
     fn at() -> DateTime<Utc> {
         "2026-12-09T12:00:00Z".parse().unwrap()
+    }
+
+    /// Relógio da conclusão (vem pelo evento `Persisted`, nunca do reducer).
+    fn later() -> DateTime<Utc> {
+        "2026-12-09T12:01:00Z".parse().unwrap()
     }
 
     fn start(cfg: ResearchConfig) -> R {
@@ -829,12 +930,28 @@ mod tests {
         };
         assert_eq!(op.sources.len(), 2);
 
-        run.apply(&Event::Persisted).unwrap();
+        run.apply(&Event::Persisted { at: later() }).unwrap();
+        // A fase continua `Persisting` até a exportação concluir (ADR-015).
+        assert_eq!(run.state().phase, Phase::Persisting);
+        let [Effect::ExportMemory(export)] = &fx(&run)[..] else {
+            panic!("esperava ExportMemory")
+        };
+        assert_eq!(export.completed_at, later());
+        assert_eq!(export.started_at, at());
+        assert_eq!(export.sources.len(), 2);
+
+        run.apply(&Event::MemoryExported {
+            files: 3,
+            written: true,
+            projection_sha256: "abc123".into(),
+        })
+        .unwrap();
         assert_eq!(run.state().phase, Phase::Done);
         assert_eq!(
             run.state().report.as_deref(),
             Some("X funciona assim [1] e assim [2].")
         );
+        assert!(run.state().export_error().is_none());
     }
 
     #[test]
@@ -989,7 +1106,7 @@ mod tests {
     #[test]
     fn out_of_order_and_duplicate_events_are_rejected_and_not_logged() {
         let mut run = start(ResearchConfig::default());
-        let err = run.apply(&Event::Persisted).unwrap_err();
+        let err = run.apply(&Event::Persisted { at: later() }).unwrap_err();
         assert!(matches!(
             err,
             FsmError::Reducer {
@@ -1061,7 +1178,7 @@ mod tests {
         })
         .unwrap();
         assert!(matches!(run.state().phase, Phase::Failed { .. }));
-        assert!(run.apply(&Event::Persisted).is_err());
+        assert!(run.apply(&Event::Persisted { at: later() }).is_err());
     }
 
     #[test]
@@ -1157,5 +1274,214 @@ mod tests {
             run.state().clone()
         };
         assert_eq!(drive(), drive());
+    }
+
+    // ── exportação de memória (ADR-015) ──────────────────────────────────────────────────
+
+    /// Leva a pesquisa até `Persisting` já gravada, devolvendo o run.
+    fn persisted_run(cfg: ResearchConfig) -> R {
+        let mut run = start(cfg);
+        search_ok(&mut run, "Como funciona X?", &["https://a/1"]);
+        fetched(&mut run, "https://a/1");
+        reply(&mut run, json!({"need_more": false}));
+        reply(&mut run, json!({"report": "ok [1]"}));
+        run.apply(&Event::Persisted { at: later() }).unwrap();
+        run
+    }
+
+    fn export_of(run: &R) -> ExportOp {
+        match &fx(run)[..] {
+            [Effect::ExportMemory(op)] => op.clone(),
+            other => panic!("esperava só ExportMemory, veio {other:?}"),
+        }
+    }
+
+    fn exported(run: &mut R) {
+        run.apply(&Event::MemoryExported {
+            files: 2,
+            written: true,
+            projection_sha256: "h".into(),
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn persisted_emits_export_effect_before_done() {
+        let mut run = persisted_run(ResearchConfig::default());
+        assert_eq!(run.state().phase, Phase::Persisting);
+        assert_eq!(run.state().completed_at(), Some(later()));
+
+        let op = export_of(&run);
+        assert_eq!(op.report, "ok [1]");
+        assert_eq!(op.question, "Como funciona X?");
+        assert_eq!(op.started_at, at());
+        assert_eq!(op.completed_at, later());
+        assert_eq!(op.sources.len(), 1);
+
+        exported(&mut run);
+        assert_eq!(run.state().phase, Phase::Done);
+        assert!(fx(&run).is_empty());
+    }
+
+    #[test]
+    fn export_effect_carries_no_clock_and_is_deterministic() {
+        let build = || {
+            let run = persisted_run(ResearchConfig::default());
+            (fx(&run), run.state().clone())
+        };
+        let (first, state_a) = build();
+        let (second, state_b) = build();
+        assert_eq!(first, second);
+        assert_eq!(state_a, state_b);
+    }
+
+    #[test]
+    fn replay_after_memory_exported_is_done_without_pending_effects() {
+        let mut run = persisted_run(ResearchConfig::default());
+        exported(&mut run);
+
+        let reopened = R::open("run-1", run.into_store()).unwrap();
+        assert_eq!(reopened.state().phase, Phase::Done);
+        assert!(reopened.pending().is_empty());
+        assert!(reopened.state().outstanding().is_empty());
+    }
+
+    #[test]
+    fn replay_reconstructs_the_pending_export_without_repeating_persist() {
+        let run = persisted_run(ResearchConfig::default());
+        let reopened = R::open("run-1", run.into_store()).unwrap();
+
+        assert_eq!(reopened.state().phase, Phase::Persisting);
+        let outstanding = reopened.state().outstanding();
+        assert_eq!(outstanding.len(), 1, "só a exportação continua pendente");
+        assert!(matches!(outstanding[0], Effect::ExportMemory(_)));
+        assert!(
+            !outstanding.iter().any(|e| matches!(e, Effect::Persist(_))),
+            "a gravação já concluída não pode ser reemitida"
+        );
+        // `Run::pending` reflete o efeito do último evento (`Persisted`).
+        assert!(matches!(
+            reopened.pending()[..],
+            [kit_fsm::Pending {
+                effect: Effect::ExportMemory(_),
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn replay_before_persist_still_emits_only_persist() {
+        let mut run = start(ResearchConfig::default());
+        search_ok(&mut run, "Como funciona X?", &["https://a/1"]);
+        fetched(&mut run, "https://a/1");
+        reply(&mut run, json!({"need_more": false}));
+        reply(&mut run, json!({"report": "ok [1]"}));
+
+        let reopened = R::open("run-1", run.into_store()).unwrap();
+        assert!(matches!(
+            reopened.state().outstanding()[..],
+            [Effect::Persist(_)]
+        ));
+    }
+
+    #[test]
+    fn memory_exported_before_persisted_is_rejected() {
+        let mut run = start(ResearchConfig::default());
+        let err = run
+            .apply(&Event::MemoryExported {
+                files: 0,
+                written: false,
+                projection_sha256: String::new(),
+            })
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            FsmError::Reducer {
+                source: ResearchError::Unexpected {
+                    event: "MemoryExported",
+                    ..
+                },
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn duplicate_persisted_is_rejected() {
+        let mut run = persisted_run(ResearchConfig::default());
+        let err = run.apply(&Event::Persisted { at: later() }).unwrap_err();
+        assert!(matches!(
+            err,
+            FsmError::Reducer {
+                source: ResearchError::Unexpected {
+                    event: "Persisted",
+                    ..
+                },
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn duplicate_memory_exported_after_done_is_rejected() {
+        let mut run = persisted_run(ResearchConfig::default());
+        exported(&mut run);
+        assert!(
+            run.apply(&Event::MemoryExported {
+                files: 0,
+                written: false,
+                projection_sha256: String::new(),
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn export_failure_is_retried_with_the_same_effect_then_gives_up_non_fatally() {
+        let mut run = persisted_run(ResearchConfig {
+            max_retries: 1,
+            ..ResearchConfig::default()
+        });
+        let effect = Effect::ExportMemory(export_of(&run));
+
+        run.apply(&Event::EffectFailed {
+            effect: effect.clone(),
+            error: "disco cheio".into(),
+        })
+        .unwrap();
+        assert_eq!(fx(&run), vec![effect.clone()], "1ª falha reemite o efeito");
+        assert_eq!(run.state().phase, Phase::Persisting);
+        assert_eq!(run.state().attempt_of(&effect), 1);
+
+        run.apply(&Event::EffectFailed {
+            effect,
+            error: "disco cheio".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            run.state().phase,
+            Phase::Done,
+            "desiste sem falhar a pesquisa"
+        );
+        assert_eq!(run.state().export_error(), Some("disco cheio"));
+        assert_eq!(
+            run.state().report.as_deref(),
+            Some("ok [1]"),
+            "o relatório continua disponível"
+        );
+        assert!(fx(&run).is_empty());
+    }
+
+    #[test]
+    fn export_effect_key_and_outstanding_are_stable() {
+        let run = persisted_run(ResearchConfig::default());
+        let op = export_of(&run);
+        assert_eq!(Effect::ExportMemory(op.clone()).key(), "export-memory");
+        assert_eq!(run.state().outstanding(), vec![Effect::ExportMemory(op)]);
+        assert_eq!(
+            run.state()
+                .attempt_of(&Effect::ExportMemory(export_of(&run))),
+            0
+        );
     }
 }

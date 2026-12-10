@@ -12,7 +12,7 @@ mod reporter;
 pub use citations::{CitationStyle, CitationTracker};
 pub use collector::SourceCollector;
 pub use machine::{
-    Effect, Event, Evidence, GapCheck, Hit, LlmRequest, PersistOp, Phase, ResearchConfig,
+    Effect, Event, Evidence, ExportOp, GapCheck, Hit, LlmRequest, PersistOp, Phase, ResearchConfig,
     ResearchError, ResearchMachine, ResearchState, Synthesis,
 };
 pub use reporter::ReportGenerator;

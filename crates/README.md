@@ -15,10 +15,10 @@ chieko-*   domínio e binários                → dependem do kit, nunca o cont
 | `kit-safe-path` | `safe_join(root, rel)`: junta caminho sem escapar da raiz (`..`, absoluto, symlink, NUL) | — |
 | `kit-frontmatter` | Lê/escreve Markdown com frontmatter YAML (leitura tolerante, escrita determinística) | `serde_yaml_ng` (isolado em `yaml.rs`) |
 | `kit-web-fetch` | HTTP com defesa SSRF (IP privado/metadata, DNS filtrado, redirect revalidado, limite de bytes, só texto) + extração de HTML | `reqwest`, `scraper` |
-| `kit-mcp` | Servidor MCP stdio atrás de costura estável (`Server`, `ToolSpec`, `ToolHandler`) sobre `rmcp` 3.13 (fallback legado em `--no-default-features`), *dual-era* (`initialize` até 2025-11-25 + `server/discover`/`_meta` 2026-07-28), orçamento de tools e modo somente-leitura | `rmcp` 3.13, `serde_json`, `tokio` |
+| `kit-mcp` | Servidor MCP stdio atrás de costura estável (`Server`, `ToolSpec`, `ToolHandler`) sobre `rmcp` 3.13 (motor único; `legacy_engine` removido), *dual-era* (`initialize` até 2025-11-25 + `server/discover`/`_meta` 2026-07-28), orçamento de tools e modo somente-leitura | `rmcp` 3.13, `serde_json`, `tokio` |
 | `kit-fsm` | Máquina de estados *sans-IO*: `Machine::reduce`, log de eventos, replay, ids de efeito determinísticos | `sha2` |
-| `kit-fsm-sqlite` | Backend SQLite (WAL) do log de eventos do `kit-fsm`: append concorrente (`BEGIN IMMEDIATE`), replay, `list_runs` | `rusqlite` |
-| `kit-llm` | Contrato agnóstico de provedor LLM (`LlmRequest`/`LlmEvent`/`Capabilities`), parser SSE incremental e adapters `OpenAiWireAdapter` (presets OpenAI/OpenRouter/NIM/xAI) / `GeminiAdapter` / `AnthropicAdapter`; guarda SSRF no transporte (IP privado/metadata bloqueado inclusive no DNS; loopback e rede privada só por opt-in em `EndpointPolicy`) | `reqwest`, `tokio`, `kit-web-fetch` (`is_forbidden_ip`) |
+| `kit-fsm-sqlite` | Backend SQLite (WAL, esquema v2) do log de eventos do `kit-fsm`: append concorrente (`BEGIN IMMEDIATE`), snapshots/compactação monotônica (`fsm_snapshots`), guarda fail-closed de `user_version`, replay e `list_runs` | `rusqlite`, `chrono` |
+| `kit-llm` | Contrato agnóstico de provedor LLM (`LlmRequest`/`LlmEvent`/`Capabilities`), descoberta de modelos (`ModelLister`/`ModelInfo`/parsers puros), parser SSE incremental e adapters `OpenAiWireAdapter` (presets OpenAI/OpenRouter/NIM/xAI) / `GeminiAdapter` / `AnthropicAdapter`; guarda SSRF no transporte (GET/POST, IP privado/metadata bloqueado inclusive no DNS; loopback e rede privada só por opt-in em `EndpointPolicy`) | `reqwest`, `tokio`, `kit-web-fetch` (`is_forbidden_ip`) |
 | `kit-router` | Roteador puro e determinístico (`RoutePolicy`, privacidade, orçamento, cooldown, fallback com `backon`) + verificadores e `RubricJudge` estrito | `backon`, `serde` |
 | `kit-memory-export` | Projeção pura do log e exportadores `OKF v0.3`, `SKILL.md` e `Brief` (< 9k chars), escrita atômica por hash e contrato de hooks | `sha2`, `serde_yaml_ng` |
 
@@ -31,9 +31,9 @@ cada crate tem seu `Cargo.toml` e testes próprios).
 |---|---|
 | `chieko-core` | Modelos (`KnowledgeItem`, `ResearchSession`…), configuração por env, timestamps |
 | `chieko-store` | Cofre em Markdown (fonte da verdade) + índice SQLite/FTS5 + repositório de sessões |
-| `chieko-research` | Citações, relatório Markdown, coletor de fontes (genérico sobre `Fetcher`) e `ResearchMachine` (FSM de pesquisa sobre `kit-fsm`) |
-| `chieko-executor` | Driver da `ResearchMachine` em **modo harness** (Fetch/Persist locais, tarefas `Search`/`CallLlm` com `task_id` determinístico) + **modo BYOK** (`ByokRunner` usando `kit-llm` e `kit-router`, `OffThread`) |
-| `chieko-knowledge-graph` | Grafo de conhecimento (`petgraph`), persistência SQLite (`GraphStore` WAL) e extração por regex (`EntityExtractor`) |
+| `chieko-research` | Citações, relatório Markdown, coletor de fontes (genérico sobre `Fetcher`) e `ResearchMachine` (FSM de pesquisa sobre `kit-fsm`, incluindo `Effect::ExportMemory` / `Event::MemoryExported`) |
+| `chieko-executor` | Driver da `ResearchMachine` em **modo harness** (Fetch/Persist locais + `MemoryExportSink`/`BundleMemoryExporter` off-thread via `kit-memory-export`, tarefas `Search`/`CallLlm` com `task_id` determinístico) + **modo BYOK** (`ByokRunner` usando `kit-llm` e `kit-router`, `OffThread`) |
+| `chieko-knowledge-graph` | Grafo de conhecimento (`petgraph`), persistência SQLite (`GraphStore` WAL), extração por regex (`EntityExtractor`) e analytics determinísticos (`hubs`/`hubs_by`, `pagerank`, `subgraph_by_type`/`induced_subgraph`, `stats`) |
 | `chieko-article-generator` | Gerador determinístico de artigos Markdown em 5 formatos a partir de `KnowledgeItem` (`ArticleGenerator`, `generate_outline`) |
 
 ## Binários

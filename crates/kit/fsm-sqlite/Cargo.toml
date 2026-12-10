@@ -14,9 +14,10 @@ categories = ["database"]
 kit-fsm.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+chrono.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
-serde.workspace = true
 tempfile.workspace = true
 
 [lints]

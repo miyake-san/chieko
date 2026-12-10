@@ -203,6 +203,15 @@ pub enum GraphError {
     /// Erro de serialização JSON.
     #[error("erro de serialização: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// Fator de amortecimento do `PageRank` fora do intervalo aberto `(0.0, 1.0)`
+    /// (inclui `NaN` e infinitos).
+    #[error("damping inválido: {0} (esperado um valor finito no intervalo aberto (0.0, 1.0))")]
+    InvalidDamping(f64),
+
+    /// Padrão de regex do extrator não compila.
+    #[error("padrão de regex inválido: {0}")]
+    InvalidPattern(String),
 }
 
 #[cfg(test)]

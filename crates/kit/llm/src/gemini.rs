@@ -16,6 +16,7 @@ use crate::capabilities::{Capabilities, CapabilityTable};
 use crate::error::ProviderError;
 use crate::http::{AuthScheme, HttpConfig, SseDecoder, Transport};
 use crate::ids::{ModelId, ProviderId};
+use crate::models::{GEMINI_PAGE_SIZE, ModelInfo, ModelLister, Pager, parse_gemini_page, query};
 use crate::provider::{LlmEventStream, LlmProvider};
 use crate::secret::{Secret, redact_text, sanitize_value};
 use crate::sse::SseEvent;
@@ -145,6 +146,32 @@ impl LlmProvider for GeminiAdapter {
                 .transport
                 .spawn_sse(response, GenerateContentDecoder::default()),
         })
+    }
+}
+
+/// `GET /models?pageSize=1000[&pageToken=…]` até `nextPageToken` ausente/vazio. A chave vai no
+/// header `x-goog-api-key` (nunca `?key=` na URL), igual às outras chamadas do adapter.
+impl ModelLister for GeminiAdapter {
+    async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
+        let mut pager = Pager::new();
+        let size = GEMINI_PAGE_SIZE.to_string();
+        let mut token: Option<String> = None;
+        loop {
+            let mut pairs = vec![("pageSize", size.as_str())];
+            if let Some(cursor) = &token {
+                pairs.push(("pageToken", cursor.as_str()));
+            }
+            let value = self
+                .transport
+                .get_json(&format!("/models?{}", query(&pairs)))
+                .await?;
+            let (page, next) = parse_gemini_page(&value)?;
+            match pager.push_page(page, next)? {
+                Some(cursor) => token = Some(cursor),
+                None => break,
+            }
+        }
+        Ok(pager.finish(&self.id, |s| self.transport.redact(s)))
     }
 }
 

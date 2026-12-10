@@ -8,6 +8,11 @@
 //!   arestas paralelas, `KG-1`), `add_entity`, `add_relationship`, `load`, `get_neighbors`
 //!   (BFS não-direcionado com ordenação determinística por nome/id, `KG-3`) e `find_path`
 //!   (BFS direcionado mais curto).
+//! - Analytics determinísticos sobre `petgraph` (ADR-003, Alternativa A): `hubs`/`hubs_by`
+//!   (grau total/entrada/saída), `pagerank`/`pagerank_unweighted` (damping validado em
+//!   `(0, 1)`), `stats`, `entities_by_type`, `subgraph_by_type` e `induced_subgraph`; mais
+//!   `remove_entity`/`remove_relationship` com cascata. O contrato de determinismo está na
+//!   documentação de [`KnowledgeGraph`].
 //! - `EntityExtractor` síncrono (`KG-9`) com `regex` para `URL`, `EMAIL` (corrigindo
 //!   `KG-6`: sem `|` literal no TLD; trim de pontuação final em URL `KG-7` documentado),
 //!   `ACRONYM` e `VERSION`, com dedup por valor literal preservando a ordem dos padrões.
@@ -18,7 +23,7 @@ mod models;
 mod store;
 
 pub use extractor::{EntityExtractor, PATTERNS};
-pub use graph::KnowledgeGraph;
+pub use graph::{DegreeMetric, GraphStats, Hub, KnowledgeGraph, RankedEntity, Subgraph};
 pub use models::{Entity, EntityType, GraphError, Relationship};
 pub use store::GraphStore;
 

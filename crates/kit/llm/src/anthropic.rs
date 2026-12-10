@@ -26,6 +26,9 @@ use crate::capabilities::{Capabilities, CapabilityTable};
 use crate::error::ProviderError;
 use crate::http::{AuthScheme, HttpConfig, SseDecoder, Transport};
 use crate::ids::{ModelId, ProviderId};
+use crate::models::{
+    ANTHROPIC_PAGE_LIMIT, ModelInfo, ModelLister, Pager, parse_anthropic_page, query,
+};
 use crate::provider::{LlmEventStream, LlmProvider};
 use crate::secret::{Secret, redact_text, sanitize_value};
 use crate::sse::SseEvent;
@@ -118,6 +121,32 @@ impl LlmProvider for AnthropicAdapter {
         Ok(self
             .transport
             .spawn_sse(response, MessagesDecoder::default()))
+    }
+}
+
+/// `GET /models?limit=1000[&after_id=…]` enquanto `has_more = true` (cursor = `last_id`), com os
+/// mesmos headers (`x-api-key`, `anthropic-version`) das mensagens.
+impl ModelLister for AnthropicAdapter {
+    async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
+        let mut pager = Pager::new();
+        let limit = ANTHROPIC_PAGE_LIMIT.to_string();
+        let mut after: Option<String> = None;
+        loop {
+            let mut pairs = vec![("limit", limit.as_str())];
+            if let Some(cursor) = &after {
+                pairs.push(("after_id", cursor.as_str()));
+            }
+            let value = self
+                .transport
+                .get_json(&format!("/models?{}", query(&pairs)))
+                .await?;
+            let (page, next) = parse_anthropic_page(&value)?;
+            match pager.push_page(page, next)? {
+                Some(cursor) => after = Some(cursor),
+                None => break,
+            }
+        }
+        Ok(pager.finish(&self.id, |s| self.transport.redact(s)))
     }
 }
 

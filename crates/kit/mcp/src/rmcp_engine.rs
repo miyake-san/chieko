@@ -1,4 +1,4 @@
-//! Adaptador sobre o SDK oficial `rmcp` (3.13) atrás da costura do `kit-mcp`.
+//! Motor de protocolo sobre o SDK oficial `rmcp` (3.13) atrás da costura do `kit-mcp`.
 //!
 //! Mantém o contrato do produto (ADR-012 R9):
 //! - `tools/list` preserva os schemas estáticos sem injetar `$schema` e preenche `readOnlyHint`;

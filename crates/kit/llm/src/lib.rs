@@ -8,6 +8,8 @@
 //!   [`GeminiAdapter`] (Interactions e Generate Content) e [`AnthropicAdapter`] (Messages).
 //! - Guarda SSRF no transporte ([`EndpointPolicy`]): IP privado/loopback/link-local/metadata
 //!   recusado por padrão, inclusive na resolução DNS; loopback e rede privada só por opt-in.
+//! - Descoberta de modelos (ADR-016): [`ModelLister`] nos 3 adapters, [`ModelInfo`] e parsers
+//!   puros por formato, com [`MAX_PAGES`]/[`MAX_MODELS`] e recusa de cursor repetido.
 //!
 //! Retry, fallback e roteamento NÃO estão aqui: pertencem ao router (ADR-014). Chaves ficam em
 //! [`Secret`] e nunca aparecem em `Debug` ou nas mensagens de erro.
@@ -19,6 +21,7 @@ pub mod error;
 pub mod gemini;
 pub mod http;
 pub mod ids;
+pub mod models;
 pub mod openai;
 pub mod provider;
 pub mod secret;
@@ -32,7 +35,11 @@ pub use error::ProviderError;
 pub use gemini::{GeminiAdapter, GeminiApi};
 pub use http::{AuthScheme, EndpointPolicy, HttpConfig, validate_base_url};
 pub use ids::{ModelId, ProviderId};
-pub use openai::{OpenAiApi, OpenAiPreset, OpenAiWireAdapter};
+pub use models::{
+    Lifecycle, MAX_MODELS, MAX_PAGES, ModelInfo, ModelLister, parse_anthropic_page,
+    parse_gemini_page, parse_openai_models, parse_openrouter_models,
+};
+pub use openai::{OpenAiApi, OpenAiListing, OpenAiPreset, OpenAiWireAdapter};
 pub use provider::{LlmEventStream, LlmProvider};
 pub use secret::{Secret, redact_text, sanitize_value};
 pub use sse::{SseEvent, SseParser};
