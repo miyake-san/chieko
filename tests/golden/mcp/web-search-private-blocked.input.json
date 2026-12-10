@@ -1,0 +1,10 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "url": "<LOCAL_WEB_SERVER>/article"
+      },
+      "name": "fetch_page"
+    }
+  ]
+}

@@ -4,7 +4,12 @@ Binary Topology and MCP Transport Implementation (`kit-mcp` vs `rmcp`)
 
 ## Status
 
-Proposed <!-- Refines ADR-001/ADR-004 for the Rust port. -->
+Accepted (2026-12-09) <!-- Refines ADR-001/ADR-004 for the Rust port. -->
+
+`rmcp` 3.13 has landed behind the `kit-mcp` seam (`rmcp-engine` default feature, `legacy_engine`
+retained behind `--no-default-features` for the transition window) and passed the parity gate
+(Migration Path steps 3–5). Real-client verification (step 6 / C2) and Phase 6 HTTP+OAuth (step 7)
+remain open follow-ups on the adopted engine.
 
 ## Context
 
@@ -45,6 +50,13 @@ Earlier the same facts were recorded from web-search summaries
 (`docs/research/verificacao-fatos-externos.md`), with the primary pages *not* opened; that caveat is
 now closed for the protocol itself and remains open only for **client behaviour**.
 
+**The deciding driver is the future, not today's stdio.** The owner wants a guaranteed path to
+Streamable HTTP and OAuth (ADR-004 defers both "until real demand"; the roadmap now carries them as
+Phase 6). The stdio spike (`docs/rust-migration/parallel/spikes-report.md`, commit `fd4c176`) found
+`kit-mcp` and `rmcp` equivalent on every handshake scenario and recommended *keeping* `kit-mcp` on
+cost alone (40 vs 76 packages in the normal tree, 1.73 MB vs 2.42 MB for a minimal release server).
+That cost-only recommendation did not weigh HTTP/OAuth; with it, the owner chose `rmcp`.
+
 ### Architectural Context
 
 ADR-001: one MCP server per domain, tool budget ≤ 20 per server. ADR-004: stdio first. Current
@@ -61,11 +73,20 @@ crates: `kit-mcp` (static tool table, tool budget, read-only mode), five `chieko
   *(Implemented in `kit-mcp` in commit `39d3f5d`.)*
 - **R4.** A path to `2026-07-28` (stateless: `server/discover` returning `DiscoverResult`, per-request
   `_meta`, `-32022` for an unsupported version) must exist without rewriting the servers.
-- **R5.** Unknown methods before `initialize` get JSON-RPC `-32601`; the process never exits on them.
-  *(This is what makes the spec's stdio probe fall back on a legacy server; the spec only guarantees
-  that the error is non-modern, so do not treat `-32601` as a contract with clients.)*
+- **R5.** Unknown methods before `initialize` get a JSON-RPC **error** (never silence) and the process
+  never exits on them. `-32601` was the original target; `rmcp` answers `-32602` (it treats the call
+  as a modern request without `_meta`). The spec only guarantees that the error is non-modern, so the
+  fallback probe works either way (spike scenario U5) and `-32601` is **not** a contract with clients.
 - **R6.** Tool count per server ≤ 20, enforced in CI; read-only mode refuses mutating tools at call time.
 - **R7.** No logic lives in handlers beyond argument parsing; servers are `lib.rs` + a thin `main.rs`.
+  The `ToolSpec` table and the `ToolHandler` trait remain the **stable seam**: the six servers must not
+  change when the protocol engine does.
+- **R8.** A supported path to **Streamable HTTP** and **OAuth** (ADR-004 step 4, roadmap Phase 6)
+  without replacing the protocol engine again. Hosted mode without a real auth provider must **fail
+  closed at startup** (ADR-004 step 3).
+- **R9.** Contract points locked by the golden corpus and the Python behaviour survive the engine swap:
+  unknown tool → plain text without `isError` (spike T1); `tools/list` schemas byte-stable (no
+  `$schema` injected, spike); `serverInfo` set explicitly; `readOnlyHint` from `mutating`.
 
 ### Constraints
 
@@ -82,6 +103,26 @@ crates: `kit-mcp` (static tool table, tool budget, read-only mode), five `chieko
   risk.
 - **C4.** `rmcp` ≥ 3.12 floor (from the earlier validation); latest is **3.13.0**, published
   2026-12-09 (`cargo search` + crates.io metadata).
+- **C5.** Spike measurements (`fd4c176`, stdio only, one request at a time): all 5 revisions,
+  `server/discover`, `-32022`, stdout cleanliness and clean exit on EOF behave **identically** in
+  `kit-mcp` and `rmcp`. `rmcp` differs on: unknown tool (`-32602` instead of text), unknown method
+  pre-`initialize` (`-32602` instead of `-32601`), malformed JSON (silence instead of `-32700`),
+  `server/discover` without `_meta` (rejected), a `$schema` key in `inputSchema`, and a default
+  `serverInfo` taken from the `rmcp` build environment. It lists all five versions in
+  `supportedVersions` / `data.supported`; `kit-mcp` lists only `2026-07-28` (open point K1 in the
+  report: what a dual-era server must advertise was not re-read on the spec).
+- **C6.** What `rmcp` gives for **R8**, verified in the 3.13.0 source and feature list (2026-12-09):
+  a Streamable HTTP **server** (`transport-streamable-http-server`, `StreamableHttpService`, a
+  `tower::Service` that composes with axum layers — `chieko-web` already uses axum 0.8). Its `auth`
+  feature (`oauth2`, token refresh, metadata resolver) is **client-side**: no server-side match for
+  protected-resource metadata or `WWW-Authenticate` exists in the server modules. So **the OAuth
+  resource-server side (token validation, scopes per tool, protected-resource metadata, fail-closed
+  startup) is ours to build** as a tower/axum layer in front of `rmcp`; the SDK does not remove that
+  work, it only removes the HTTP transport and protocol work.
+- **C7.** The `rmcp` README warns that its default `chrono` feature is affected by RUSTSEC-2026-0543
+  and recommends `default-features = false` with `["base64", "macros", "server", "transport-io"]`.
+  The spike uses `default-features = false`; the adoption must too (and drop `macros` if the adapter
+  does not use `#[tool]`).
 
 ## Alternatives Considered
 
@@ -105,18 +146,18 @@ crates: `kit-mcp` (static tool table, tool budget, read-only mode), five `chieko
 
 | Dimension | Assessment |
 |---|---|
-| Advantages | Tracks the spec: `KNOWN_VERSIONS` covers all five revisions, dual-era included |
-| Disadvantages | Larger dependency tree; API churn between majors; `kit-mcp` call sites must migrate |
-| Complexity | Medium (macros, transport features: `server` + `transport-io`) |
-| Cost | Migration of `kit-mcp` call sites |
-| Maintainability | Better long term |
-| Scalability | Same |
-| Security considerations | Third-party code on the trust boundary; pin and audit |
-| MCP compatibility | Best for new revisions; unknown for legacy ones |
-| GitHub Copilot compatibility | Depends on revision support |
+| Advantages | Tracks the spec: `KNOWN_VERSIONS` covers all five revisions, dual-era included (verified by source **and** by the stdio matrix, C5); ships the Streamable HTTP **server** transport (C6); other spec features (resources, prompts, sampling) available if ever needed |
+| Disadvantages | Larger dependency tree (76 vs 40 unique packages, measured); +40% release binary on a minimal server; API churn between majors; five behavioural differences from today's contract (C5) to neutralise; OAuth resource-server side is **not** included (C6) |
+| Complexity | Medium: an adapter implementing `ServerHandler` over the static `ToolSpec` table (no `#[tool]` macros needed) |
+| Cost | One adapter inside `kit-mcp`; the six servers do not change (R7) |
+| Maintainability | Better long term: new MCP revisions arrive as upstream releases |
+| Scalability | Same for stdio; HTTP path available |
+| Security considerations | Third-party code on the trust boundary: pin the version, audit in CI (`cargo audit`/`cargo deny`), `default-features = false` (C7) |
+| MCP compatibility | Verified on all 5 revisions over stdio; not yet with real clients (C2) |
+| GitHub Copilot compatibility | Same as `kit-mcp` on the handshake matrix; real client untested |
 
-**Technical Risks:** moving the seam to `rmcp` changes error shapes and transport framing; legacy
-clients are covered per C3 (verified). **Operational Risks:** upstream breaking changes.
+**Technical Risks:** moving the engine to `rmcp` changes error shapes (C5) — mitigated by the adapter
+and the parity gate. **Operational Risks:** upstream breaking changes; a larger audit surface.
 
 ### Alternative C — Dual-era shim: `kit-mcp` keeps legacy `initialize`; add `server/discover`/`_meta` handling, optionally delegating to `rmcp` later
 
@@ -149,6 +190,22 @@ clients are covered per C3 (verified). **Operational Risks:** upstream breaking 
   "does it speak legacy" but "does it behave like a dual-era server against real clients", i.e. the
   same spike for both candidates. A fair comparison is *`kit-mcp` extended for dual-era* vs *`rmcp`
   with dual-era*, not *`rmcp` modern-only* vs *`kit-mcp`*.
+- **The owner overrode the spike's cost-only recommendation, on purpose.** The spike said "keep
+  `kit-mcp`" because, for stdio alone, `rmcp` costs 36 more packages and 40% more binary and breaks
+  five contract points for no feature the product uses today. Adopting `rmcp` is a bet that
+  HTTP/OAuth (Phase 6) will be needed and that re-implementing Streamable HTTP in `kit-mcp` would cost
+  more than carrying the dependency. If Phase 6 never starts, this ADR paid the cost for nothing —
+  that is why the adapter keeps the seam (a rollback is cheap) and why the `kit-mcp` engine is kept
+  until the parity gate passes.
+- **"Guarantees OAuth" is half true.** `rmcp` guarantees the HTTP transport and a dual-era protocol
+  engine; it does **not** provide the OAuth resource-server side (C6). The roadmap item for it is ours:
+  token validation, scopes per tool, protected-resource metadata, DNS-rebinding/`Origin` guard (as
+  `chieko-web` already has), fail-closed startup. Whether the MCP authorization spec fits that design
+  was **not** read on the primary source for this ADR.
+- **Neutralising the divergences is real work, not free.** An adapter that serves `tools/list` and
+  `tools/call` from the static table, maps `ToolError` to `isError`, answers unknown tools as text, and
+  sets `serverInfo` explicitly — and a golden/`tools-list` snapshot that fails if `$schema` appears.
+  Pre-`initialize` behaviour (`-32602`, silent parse error) is accepted, not patched (R5).
 - **Binary count.** Six server binaries plus CLI plus web is eight release artifacts — a lot for one
   maintainer; a single binary with subcommands would be simpler and aligns with one reading of the
   owner's D6 answer (*"um único binário"* in `00-iniciar-migracao-rust.md` §3), whereas D3 in §5
@@ -164,20 +221,32 @@ clients are covered per C3 (verified). **Operational Risks:** upstream breaking 
 
 ### Recommended Option
 
-**Alternative C now, with Alternative B decided by spike.** Keep the binary topology (one per server,
-Python names, 8 binaries total). C is a **behaviour** choice — dual-era: legacy `initialize` *and*
-modern `server/discover`/`_meta`/`-32022` — not necessarily a bespoke-code choice: `rmcp` 3.13
-implements dual-era itself, so C can be delivered by extending `kit-mcp` or by swapping the transport
-behind the existing seam. Implement R3 and R5 immediately (R3 needs `2025-11-25` added to
-`SUPPORTED_PROTOCOLS`); run the spike and adopt `rmcp` if it behaves as a dual-era server with real
-clients and its dependency footprint is acceptable.
+**Alternative B — adopt `rmcp` 3.13 as the MCP protocol engine**, decided by the owner on
+2026-12-09 to secure the path to Streamable HTTP and OAuth (R8). Keep the binary topology (one per
+server, Python names, 8 binaries total). The dual-era *behaviour* of Alternative C (legacy
+`initialize` **and** modern `server/discover`/`_meta`/`-32022`) is retained — `rmcp` provides it
+itself (C3, C5).
+
+How, concretely: `rmcp` is introduced **inside `kit-mcp`** as an adapter implementing `ServerHandler`
+over the existing static `ToolSpec` table and `ToolHandler` trait. `kit-mcp`'s public API
+(`Server::new`, `read_only`, `serve_stdio`, `run_stdio_server`, `assert_tool_budget`,
+`validate_tools`) does not change, so the six servers and their tests are untouched (R7). Features:
+`rmcp` with `default-features = false`, `server` + `transport-io` now; `transport-streamable-http-server`
+added only when Phase 6 starts. Version pinned to the 3.13 line and audited in CI (C7).
+
+**What is not decided here:** the OAuth design (provider, token validation, scopes, metadata) and the
+HTTP deployment model. Those are Phase 6 and need their own ADR/amendment to ADR-004; this ADR only
+guarantees the transport engine will not have to be replaced to host them (C6 states what `rmcp`
+does and does not cover).
 
 ### Justification
 
-It keeps a working, tested transport and protects legacy-era clients while the build-vs-buy choice
-is settled on the one unknown that remains (client behaviour, C2). Revision coverage — the earlier
-blocker for `rmcp` — is settled in its favour (C3), so the decision is no longer "does the SDK work"
-but "do we want the dependency": the seam makes that reversible in both directions.
+`rmcp` is the only candidate that carries the HTTP transport and tracks new MCP revisions upstream;
+the stdio spike showed it is behaviourally equivalent to `kit-mcp` on every handshake scenario (C5), so
+choosing it costs dependency weight and a bounded adapter, not compatibility. Putting it behind the
+`kit-mcp` seam keeps the decision **reversible** (R7): if Phase 6 is cancelled or `rmcp` churn hurts,
+the old engine is one cargo feature away until it is removed. The cost-only argument for `kit-mcp`
+(Grill Me, "the owner overrode…") was weighed and is accepted as the price of the HTTP/OAuth path.
 
 ### Migration Path
 
@@ -189,20 +258,41 @@ but "do we want the dependency": the seam makes that reversible in both directio
    `instructions` in `DiscoverResult` remain unverified/omitted.
 3. Add tests: initialize per revision echoes the version; unknown version → newest supported; unknown
    method pre-initialize → `-32601`; `server/discover` shape; stdout cleanliness.
-4. **Spike (`fd4c176`, `spikes-report.md`):** local stdio matrix across all 5 revisions + edge
-   cases between `kit-mcp` and `rmcp` 3.13 completed (recommends keeping `kit-mcp`, 40 vs 76 crates in
-   normal tree, and reviewing `supportedVersions` / pre-`initialize` `tools/list`). **Remaining:**
-   run each server through real shipped clients (Claude Desktop/Code, Copilot, Cursor) following
-   `docs/rust-migration/passo-a-passo-verificacao-spikes.md` and record their `protocolVersion` /
-   probe behaviour.
-5. Decide A/B/C; record the outcome here and in `MEMORY.md`.
+4. **Spike (`fd4c176`, `spikes-report.md`) — done:** local stdio matrix across all 5 revisions + edge
+   cases, `kit-mcp` vs `rmcp` 3.13 (C5). The matrix and its assertions live in `crates/spikes`
+   (`tests/mcp_matrix_facts.rs`) and become the acceptance suite of step 5.
+5. **Adopt `rmcp` behind the seam — done (2026-12-09):**
+   1. `rmcp` `3.13` (`default-features = false`, `server`, `transport-io`) added to `kit-mcp` only;
+      `scripts/check-kit-independence.sh` passes.
+   2. Adapter implemented in `crates/kit/mcp/src/rmcp_engine.rs` (`ToolSpec` + `ToolHandler`,
+      `ToolError` → `isError`, unknown tool → plain text without `isError`, `readOnlyHint` from
+      `mutating`, read-only mode & tool budget unchanged, explicit `serverInfo`, static schemas without
+      `$schema`).
+   3. **Parity gate green:** `chieko-spikes` (`mcp_matrix_facts` 4/4, `mcp_spike` 1/1) adapted to R5/R9,
+      `crates/parity-tests` (22/22 passed, 1 ignored `FINDING-3a`) against the five rebuilt MCP
+      binaries, all six MCP server suites unchanged, `fmt`/`clippy --workspace --all-targets -D warnings`
+      green.
+   4. Both engines ship behind `rmcp-engine` (default = on; `--no-default-features` keeps `legacy_engine`
+      passing 15/15 unit tests + doctest for rollback during the transition window); remove legacy
+      engine in a follow-up cleanup.
+   5. Dual-era `supportedVersions`/`data.supported` (all 5 revisions) and `ping` are now handled by
+      `rmcp` directly.
+6. **Verify with real shipped clients** (Claude Desktop/Code, Copilot, Cursor) on the adopted engine,
+   following `docs/rust-migration/passo-a-passo-verificacao-spikes.md`, and record the
+   `protocolVersion` each sends and whether it probes with `server/discover` (C2). Not run yet.
+7. **Phase 6 (HTTP + OAuth), when its trigger is decided:** enable
+   `transport-streamable-http-server`, mount `StreamableHttpService` in axum behind our own auth layer
+   (C6), add the `Origin`/`Host` guard, fail closed at startup when hosted mode has no real provider
+   (R8). Needs its own ADR (and an amendment to ADR-004); read the MCP authorization spec on the
+   primary source first.
+8. Status moved to `Accepted` on 2026-12-09 upon landing step 5; `MEMORY.md` updated.
 
 ### Future Evolution Path
 
-Move to **B** when the spike shows `rmcp` behaves as a dual-era server with the clients we care about
-and its dependency footprint is acceptable (C3 already shows it covers every revision). Drop legacy
-revisions only when client telemetry or release notes show no client still needs them. Revisit the
-topology if the release overhead of eight binaries becomes the bottleneck.
+Add HTTP/OAuth per step 7 when Phase 6 starts. Drop legacy revisions only when client telemetry or
+release notes show no client still needs them. If `rmcp` churn or its audit surface becomes the
+problem, the `kit-mcp` seam allows returning to an in-house engine (Alternative C) without touching
+the servers. Revisit the topology if the release overhead of eight binaries becomes the bottleneck.
 
 ---
 

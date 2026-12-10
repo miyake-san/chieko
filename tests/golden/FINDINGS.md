@@ -18,8 +18,34 @@ Os dois casos agora são testados por **equivalência semântica**
 aparecem como `diverges:FMT-1` e `diverges:FMT-1,FMT-2`. Detalhes em
 `docs/rust-migration/CHANGELOG-vs-python.md`.
 
-## FINDING-3 — tabelas CLI usam renderizadores diferentes — ABERTO
-Para `knowledge list` com um item e `research list` vazio, o legado usa Rich (bordas `━`/`┃`, título
-centralizado ou mensagem amarela) e o Rust usa `comfy-table`/tabela vazia (bordas `─`/`│`). O
-conteúdo e o código de saída são equivalentes, mas a saída não é byte a byte. O teste exato está ignorado como
-`#[ignore = "FINDING-3"]`; os testes ativos verificam os comandos, o código e o conteúdo essencial.
+## FINDING-3 — saída das tabelas CLI (Rich × comfy-table) — dividido em 3a/3b (revisado 2026-12-09)
+
+A redação original dizia que os dois casos tinham "conteúdo equivalente". Reinspecionando as saídas
+reais, **só um deles tem**:
+
+### 3a — `knowledge list` com itens → ACEITO por equivalência de conteúdo
+Rich usa bordas `━`/`┃`/`│` e título centralizado com padding; `comfy-table` usa `─`/`│`/`┆`. As
+**células** (`ID`, `Title`, `Updated` e a linha `00000000 | Nota | 2025-03-09`), o título
+(`Knowledge Vault`) e o código de saída são idênticos. O teste ativo
+(`cli_commands_match_python_and_keep_documented_rich_differences`) agora compara título + células
+extraídas por `table_cells` (antes só exigia que a saída *contivesse* "Knowledge Vault" e "Nota",
+o que não pegaria uma coluna trocada ou uma data errada). Byte a byte **não** será igual: aceito, pois
+é detalhe de renderizador.
+
+### 3b — `research list` vazio → RESOLVIDO (paridade restaurada)
+Legado: `No research sessions found.\n`. `crates/cli` passou a imprimir a mesma mensagem quando não há
+sessões, removendo a divergência; o teste ativo em `crates/parity-tests` (`cli_commands_match_python_*`)
+agora exige igualdade exata com o caso `cli/research-list`.
+
+O teste de igualdade exata (`cli_table_renderer_is_not_byte_identical_to_rich`) continua `#[ignore = "FINDING-3"]`
+para `knowledge list` (documenta a divergência de glifos Rich × comfy-table).
+
+## RE-7 e o corpus (2026-12-09)
+O hotfix 0.8 do legado passou a recusar loopback por padrão. Efeito medido no gerador: `mcp/web-search`
+passou a devolver `{"error": "Host '127.0.0.1' resolves to the non-public address …"}` e o caso
+`stdio/web-search` mudou o texto do erro (`URL scheme '' is not allowed; use http or https.`).
+**Decisão:** o gerador liga `CHIEKO_ALLOW_PRIVATE_HOSTS=1` **somente** durante a chamada de
+`mcp/web-search` (o caso valida a extração HTML e o contrato da tool, não o SSRF), mantendo-o
+`identical`; a recusa padrão ganhou caso próprio, `mcp/web-search-private-blocked`
+(`diverges:RE-7`: os dois lados recusam com o mesmo formato `{"error": …}`, o texto difere).
+`stdio/web-search` segue `diverges:RE-7` (o Rust ainda difere no texto do erro).

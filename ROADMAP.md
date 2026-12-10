@@ -133,7 +133,8 @@ giving up the local-first stdio default.
 
 - [ ] Decide trigger and scope (ADR update to 004/012: when does HTTP/OAuth start?)
 - [ ] `AuthProvider` interface in the MCP layer (no-op locally; hosted mode without a real provider **fails closed at startup**)
-- [ ] Streamable-HTTP transport adapter (decide: `kit-mcp` extension or `rmcp` — see [ADR-012](docs/adr/ADR-012-binary-topology-and-mcp-transport.md) and `docs/rust-migration/parallel/spikes-report.md`: `rmcp` already offers HTTP/OAuth features, `kit-mcp` has neither)
+- [x] Adopt `rmcp` behind the `kit-mcp` seam — implemented over `rmcp` 3.13 in `crates/kit/mcp` and verified against `crates/spikes` + `crates/parity-tests` ([ADR-012](docs/adr/ADR-012-binary-topology-and-mcp-transport.md), 2026-12-09)
+- [ ] Streamable-HTTP transport: enable `rmcp`'s `transport-streamable-http-server` and mount it in axum behind our auth layer (the `rmcp` OAuth support is client-side; the server-side token validation is ours)
 - [ ] One real OAuth2/OIDC provider, with token validation, scopes per tool and a read-only gate for mutating tools
 - [ ] Self-hosted deployment recipe (single container) as the default hosted path
 - [ ] Threat model and acceptance tests for the hosted mode (SSRF, multi-tenant vault isolation, token handling)

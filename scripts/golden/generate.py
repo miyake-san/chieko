@@ -886,6 +886,26 @@ async def call_server(server: Any, calls: list[dict[str, Any]]) -> list[dict[str
     return outputs
 
 
+def call_with_env(
+    overrides: dict[str, str | None], server: Any, calls: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Roda `call_server` com variáveis de ambiente temporárias (`None` = remover) e restaura."""
+    saved = {key: os.environ.get(key) for key in overrides}
+    try:
+        for key, value in overrides.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        return asyncio.run(call_server(server, calls))
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
 class LocalPageHandler(BaseHTTPRequestHandler):
     response_body = b"<html><head><title>Servidor local</title></head><body><main><p>Conteudo local</p></main></body></html>"
 
@@ -1044,7 +1064,16 @@ def make_mcp_cases(manifest: list[dict[str, Any]]) -> None:
                 if name == "web-search":
                     runtime_calls = json.loads(json.dumps(runtime_calls))
                     runtime_calls[0]["arguments"]["url"] = web_url
-                output = asyncio.run(call_server(server, runtime_calls))
+                if name == "web-search":
+                    # O fixture é um servidor em 127.0.0.1. Após o hotfix RE-7 o legado recusa
+                    # loopback por padrão; este caso valida a EXTRAÇÃO e o contrato da tool, não o
+                    # SSRF, então o opt-in deliberado vale só durante esta chamada. A recusa
+                    # padrão tem caso próprio ("web-search-private-blocked", abaixo).
+                    output = call_with_env(
+                        {"CHIEKO_ALLOW_PRIVATE_HOSTS": "1"}, server, runtime_calls
+                    )
+                else:
+                    output = asyncio.run(call_server(server, runtime_calls))
                 output = replace_text(output, replacements)
                 input_path = OUT / "mcp" / f"{name}.input.json"
                 expected_path = OUT / "mcp" / f"{name}.expected.json"
@@ -1059,6 +1088,37 @@ def make_mcp_cases(manifest: list[dict[str, Any]]) -> None:
                         "expect": "diverges:MCP-8" if name == "obsidian" else "identical",
                     }
                 )
+
+            # RE-7 (política padrão): o mesmo servidor local, SEM opt-in. O legado (pós-hotfix) e
+            # o Rust recusam; o texto do erro difere (por isso `diverges:RE-7`), a recusa não.
+            blocked_input = {
+                "calls": [
+                    {"name": "fetch_page", "arguments": {"url": "<LOCAL_WEB_SERVER>/article"}}
+                ]
+            }
+            blocked_calls = json.loads(json.dumps(blocked_input["calls"]))
+            blocked_calls[0]["arguments"]["url"] = web_url
+            reset_determinism()
+            blocked_output = call_with_env(
+                {"CHIEKO_ALLOW_PRIVATE_HOSTS": None}, web_module.create_server(), blocked_calls
+            )
+            blocked_output = replace_text(
+                blocked_output, {web_url: "<LOCAL_WEB_SERVER>/article"}
+            )
+            blocked_name = "web-search-private-blocked"
+            input_path = OUT / "mcp" / f"{blocked_name}.input.json"
+            expected_path = OUT / "mcp" / f"{blocked_name}.expected.json"
+            write_input(input_path, blocked_input)
+            write_expected(expected_path, blocked_output, is_json=True)
+            manifest.append(
+                {
+                    "area": "mcp",
+                    "case": blocked_name,
+                    "input": str(input_path.relative_to(OUT)),
+                    "expected": str(expected_path.relative_to(OUT)),
+                    "expect": "diverges:RE-7",
+                }
+            )
         finally:
             web_server.shutdown()
             web_server.server_close()

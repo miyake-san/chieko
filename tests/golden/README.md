@@ -35,6 +35,11 @@ uv run --project .legacy-python python scripts/golden/generate.py
 git diff --exit-code -- tests/golden
 ```
 
+Nota (hotfix RE-7 do legado): o gerador liga `CHIEKO_ALLOW_PRIVATE_HOSTS=1` só na chamada de
+`mcp/web-search` (fixture em `127.0.0.1`); `mcp/web-search-private-blocked` cobre a recusa padrão.
+Se `CHIEKO_GOLDEN_TARGET_DIR` não for definido, o teste stdio usa binários de `target-golden2`
+(podem estar defasados): compile e aponte para o seu target.
+
 O campo `generated_at` existente é preservado para que regenerações posteriores continuem byte a byte
 reprodutíveis; altere-o conscientemente apenas ao iniciar uma nova versão do corpus.
 

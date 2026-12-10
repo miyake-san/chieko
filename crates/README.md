@@ -15,7 +15,7 @@ chieko-*   domínio e binários                → dependem do kit, nunca o cont
 | `kit-safe-path` | `safe_join(root, rel)`: junta caminho sem escapar da raiz (`..`, absoluto, symlink, NUL) | — |
 | `kit-frontmatter` | Lê/escreve Markdown com frontmatter YAML (leitura tolerante, escrita determinística) | `serde_yaml_ng` (isolado em `yaml.rs`) |
 | `kit-web-fetch` | HTTP com defesa SSRF (IP privado/metadata, DNS filtrado, redirect revalidado, limite de bytes, só texto) + extração de HTML | `reqwest`, `scraper` |
-| `kit-mcp` | Servidor MCP stdio mínimo (JSON-RPC), *dual-era* (legacy `initialize` até 2025-11-25 + `server/discover`/`_meta.protocolVersion` 2026-07-28), tabela estática de tools, orçamento de tools, modo somente-leitura | `serde_json`, `tokio` |
+| `kit-mcp` | Servidor MCP stdio atrás de costura estável (`Server`, `ToolSpec`, `ToolHandler`) sobre `rmcp` 3.13 (fallback legado em `--no-default-features`), *dual-era* (`initialize` até 2025-11-25 + `server/discover`/`_meta` 2026-07-28), orçamento de tools e modo somente-leitura | `rmcp` 3.13, `serde_json`, `tokio` |
 | `kit-fsm` | Máquina de estados *sans-IO*: `Machine::reduce`, log de eventos, replay, ids de efeito determinísticos | `sha2` |
 | `kit-fsm-sqlite` | Backend SQLite (WAL) do log de eventos do `kit-fsm`: append concorrente (`BEGIN IMMEDIATE`), replay, `list_runs` | `rusqlite` |
 | `kit-llm` | Contrato agnóstico de provedor LLM (`LlmRequest`/`LlmEvent`/`Capabilities`), parser SSE incremental e adapters `OpenAiWireAdapter` (presets OpenAI/OpenRouter/NIM/xAI) / `GeminiAdapter` / `AnthropicAdapter`; guarda SSRF no transporte (IP privado/metadata bloqueado inclusive no DNS; loopback e rede privada só por opt-in em `EndpointPolicy`) | `reqwest`, `tokio`, `kit-web-fetch` (`is_forbidden_ip`) |

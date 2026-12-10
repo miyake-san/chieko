@@ -177,11 +177,11 @@ fn saphyr_mishandles_a_quoted_scalar_under_an_int_tag() {
     assert_eq!(r.cells[2].0["b"], "7");
 }
 
-/// Achado medido: `kit-frontmatter` emite `\u{2028}` em chaves (`key_074`) e `\u{7f}` sem escape
-/// em strings (`*_075`); `saphyr` aceita 100% do corpus, enquanto `serde_yaml_ng` e `serde_norway`
-/// rejeitam exatamente esses 4 casos (8 falhas).
+/// Após a correção em `kit-frontmatter/emit.rs` (escape de `\u{007f}`, `\u{0080}..=\u{009f}`,
+/// `\u{2028}` e `\u{2029}`), 100% do corpus faz round-trip nos três parsers (`saphyr`,
+/// `serde_yaml_ng` e `serde_norway`).
 #[test]
-fn the_emitter_output_round_trips_in_saphyr_and_exposes_ctrl_char_gap_in_serde() {
+fn the_emitter_output_round_trips_in_all_three_parsers() {
     let mut serde_failures = Vec::new();
     let mut saphyr_failures = Vec::new();
     for (name, meta) in corpus() {
@@ -202,17 +202,10 @@ fn the_emitter_output_round_trips_in_saphyr_and_exposes_ctrl_char_gap_in_serde()
         saphyr_failures.is_empty(),
         "saphyr deveria aceitar todo o corpus: {saphyr_failures:?}"
     );
-    assert_eq!(
-        serde_failures.len(),
-        8,
-        "esperadas exatamente 8 falhas (4 casos × 2 backends serde): {serde_failures:?}"
+    assert!(
+        serde_failures.is_empty(),
+        "serde backends deveriam aceitar todo o corpus após o fix em kit-frontmatter: {serde_failures:?}"
     );
-    for msg in &serde_failures {
-        assert!(
-            msg.contains("074") || msg.contains("075"),
-            "falha inesperada fora de \\u{{2028}}/\\u{{7f}}: {msg}"
-        );
-    }
 }
 
 fn depth_outcome(backend: &str, kind: &str, depth: usize) -> String {

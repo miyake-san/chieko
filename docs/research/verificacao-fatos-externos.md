@@ -19,6 +19,9 @@
   (direção certa, detalhe divergente ou só fonte secundária) · ❌ refutado/desatualizado · 🔶 não consegui verificar (motivo
   indicado). **Nada sem fonte foi marcado ✅.** Como as páginas não foram abertas, ✅ aqui significa "confirmado por busca
   com fonte primária citada", **não** "lido na fonte".
+- **Atualização (rodada 2, 2026-12-09):** as fontes prioritárias das ADRs 010/014/015 foram **abertas diretamente** (ver
+  **§6**). Onde a §6 contradiz uma linha das tabelas acima, **vale a §6**. As tabelas originais foram mantidas como
+  histórico da rodada 1 (só busca).
 - Datas de acesso: todas **2026-12-09**. Datas de publicação: as que o resumo informa; se ausente, "n/d".
 
 ---
@@ -201,3 +204,77 @@ Motivo geral: o canal de busca não retornou a informação, ou a prioridade era
 6. `durable-execution-restate.md`: marcar R1 (data), R2 (rc.2) como 🔶; manter o restante.
 7. `strands-agents-avaliacao.md`: "0.1.x" em vez de "0.1.0"; PyPI via fonte primária (S1–S2).
 8. `MEMORY.md`/ADR de MCP: registrar que a revisão atual do MCP é `2026-07-28` e que `kit-mcp` ainda não a implementa.
+
+---
+
+## 6. Rodada 2 — leitura direta das fontes primárias (2026-12-09)
+
+### 6.1 Método e limites desta rodada
+
+- **Canal:** o `curl` do shell foi **negado pelas permissões** do ambiente (mensagem: *"Permission to use Bash with
+  command curl … has been denied"* — bloqueio de permissão, não de rede). As páginas foram abertas com a ferramenta
+  **WebFetch** (via subagentes), que devolve uma **extração feita por modelo**, não os bytes brutos, e **trunca** páginas
+  grandes (~40 mil caracteres literais; o resto vira resumo). Por isso, aqui **✅ = o texto literal estava visível no
+  trecho lido e confirma a afirmação**. Citações abaixo são desse trecho literal; o que veio só de resumo está marcado
+  *[resumo]* e **não** foi promovido. Os subagentes relataram casos em que o resumo da ferramenta contradizia o texto
+  literal (KCL, Restate, Anthropic): nesses casos usei o literal.
+- Nenhuma credencial foi lida ou enviada; só URLs públicas.
+- Data de acesso de tudo: **2026-12-09**.
+
+### 6.2 Promovidos a ✅ (texto literal lido na fonte)
+
+| # | Afirmação (linha original) | URL exata lida | Evidência literal |
+|---|---|---|---|
+| O3/O6 | SPEC em `open-knowledge-format/open-knowledge-format`; v0.3; **`type` é o único campo obrigatório** | `https://raw.githubusercontent.com/open-knowledge-format/open-knowledge-format/main/SPEC.md` (HTTP 200, 53.700 car.; 39.900 literais) | "**Version 0.3**"; §4.1 "`type` is the only key that is always required. A concept that has only `type` is fully conformant (§11)."; exemplo "okf_version: "0.3"" |
+| O5 | Tiers unverified / machine-confirmed / human-reviewed | idem, §5.3 | "No current event ⇒ **unverified**." · "Current events from non-`human:` actors only ⇒ **machine-confirmed**." · "A current event from a `human:<id>` actor ⇒ **human-reviewed**." |
+| O2 | Licença **Apache-2.0** | `https://raw.githubusercontent.com/open-knowledge-format/open-knowledge-format/main/LICENSE.md` (HTTP 200) | "Apache License / Version 2.0, January 2004". **Nota:** `…/main/LICENSE` dá **404** (o arquivo se chama `LICENSE.md`). |
+| O7 | Crate `okf` **0.3.0**, Apache-2.0, de 24/11/2026 | `https://crates.io/api/v1/crates/okf` (HTTP 200, JSON) | `max_version: "0.3.0"`; `0.3.0 / 2026-11-24T12:34:46Z / Apache-2.0`; anteriores `0.2.7` (2026-09-04) … `0.2.3`; descrição: "…the `okf` CLI (validate, lint, inspect, index, graph, format, diff)…" |
+| O9 | **SOKF** (Superdev Open Knowledge Format), Elastic-2.0, existe em `docs.rs/sokf` | `https://crates.io/api/v1/crates/sokf` e `https://docs.rs/crate/sokf/latest` (HTTP 200 ambos) | crate `sokf`, `max_version "0.11.0"`, licença da versão "Elastic-2.0", criado 2026-10-15, repo `github.com/six5536/sokf`; descrição "validates knowledge stores in the Superdev Open Knowledge Format (SOKF)… **Unstable**"; docs.rs: "sokf-0.11.0 is not a library" e README "released under the Elastic License 2.0" |
+| K2 | KCL **v0.13.4** (08/12/2026), ~2,5k estrelas | `https://api.github.com/repos/kcl-lang/kcl/releases?per_page=8`, `https://github.com/kcl-lang/kcl/releases`, `https://github.com/kcl-lang/kcl` (HTTP 200) | `v0.13.4`: `prerelease false`, `published_at "2026-12-08T13:12:19Z"`, "Latest"; `v0.13.3`: `published_at "2026-11-17T08:41:18Z"`; página do repo: "2.5k stars" |
+| K3 | `kcl export --target=rust` surgiu na **v0.13.3** | `https://github.com/kcl-lang/kcl/releases` | notas da v0.13.3: "feat: Export subcommand [--target=rust] by @mihaigalos in #2228" (também `--target=python/golang/java/typescript`). As notas da v0.13.4 **não** mencionam export. A string literal "kcl export" não aparece; o texto é "Export subcommand". |
+| R2 | `v1.8.2-rc.2` em 08/12/2026 | `https://api.github.com/repos/restatedev/restate/releases?per_page=10` e `https://github.com/restatedev/restate/releases` | `tag_name "v1.8.2-rc.2"`, `published_at "2026-12-08T22:55:09Z"`, `prerelease true`; página: "08 Dec 22:55", "Pre-release" |
+| R5 | Servidor **BSL 1.1**, Change Date 4 anos, Change License Apache-2.0 | `https://raw.githubusercontent.com/restatedev/restate/main/LICENSE` (HTTP 200) | "Business Source License 1.1" · "Change Date: 4 years after release" · "Change License: Apache License, Version 2.0" (o *Additional Use Grant* não foi lido) |
+| P1 (parte) | Gemini Interactions: `POST /v1beta/interactions`, `previous_interaction_id`, `x-goog-api-key` | `https://aistudio.google.com/docs/interactions-overview` (HTTP 200, 19.598 car., sem truncamento) | `curl -X POST "https://generativelanguage.googleapis.com/v1beta/interactions"`; `"previous_interaction_id": "PREVIOUS_INTERACTION_ID"`; `-H "x-goog-api-key: $GEMINI_API_KEY"` |
+| P2 (parte) | Anthropic: structured output em `output_config.format` com `type: "json_schema"` | `https://platform.claude.com/docs/en/build-with-claude/structured-outputs` (HTTP 200 após 301 de `docs.anthropic.com/en/docs/build-with-claude/structured-outputs`) | "The request carries the schema in `output_config.format` with `type: "json_schema"`."; cURL com `"output_config": {"format": {"type": "json_schema", "schema": {…}}}` |
+| P4 (parte) | Anthropic `POST /v1/messages`; `anthropic-version`; `x-api-key` | `https://platform.claude.com/docs/en/api/messages` (200 após 301 de `docs.anthropic.com/en/api/messages`) e a página de structured outputs | "**POST** `/v1/messages`"; seção Headers lista `anthropic-version` (**optional string**, "The version of the Claude API you want to use."), `anthropic-user-profile-id`, `anthropic-workspace-id`; cURL da outra página: `-H "x-api-key: $ANTHROPIC_API_KEY"` e `-H "anthropic-version: 2026-10-21"` |
+| P8 (parte) | OpenAI: `POST /responses` e `POST /chat/completions` | `https://developers.openai.com/api/reference/resources/responses/methods/create` e `…/resources/chat` (200 após 301 de `platform.openai.com/docs/api-reference/…`) | "**post** `/responses`" ("Creates a model response.") e "**post** `/chat/completions`" |
+
+### 6.3 Achados que **corrigem** os docs
+
+1. **Gemini:** `ai.google.dev/gemini-api/docs/interactions` agora responde **301** para
+   `aistudio.google.com/docs/interactions-overview`; links do doc de provedores ficam desatualizados. A página nova **não**
+   menciona SSE nem os eventos `interaction.*`/`step.*`/`[DONE]` citados na linha P1 (cita tipos de *step*:
+   `model_output`, `function_call`, `function_result`, `user_input`) → a parte de eventos SSE **volta a 🔶**. O exemplo da
+   página usa o modelo `gemini-4-hydrogen`.
+2. **SOKF (O9):** existe, mas a versão é **0.11.0** (instável, binário, não biblioteca), não "0.3.0" como o doc afirma;
+   corrigir a versão e o aviso do homônimo (o `okf` e o `sokf` são projetos **diferentes**).
+3. **Crate `okf` (O7):** o repositório do crate é **`github.com/W4G1/okf`** (terceiro), **não** a organização
+   `open-knowledge-format` nem o Google; a versão/data/licença batem. O doc deve dizer "implementação de terceiros".
+   Os comandos citados pela descrição não incluem `new` nem `--fix` (a descrição não prova ausência; não verificado no CLI).
+4. **KCL (F3/K2/K3):** o conflito da rodada 1 está **resolvido a favor do doc original** (v0.13.4 existe;
+   `--target=rust` entrou na v0.13.3).
+5. **Restate (R2):** `v1.8.2-rc.2` existe (08/12/2026). Ver também §6.4 sobre `v1.8.1`.
+6. **Hosts movidos:** `docs.anthropic.com` → `platform.claude.com` (301); `platform.openai.com/docs/api-reference` →
+   `developers.openai.com/api/reference` (301). Atualizar os links nos docs.
+7. **Anthropic:** na referência `Messages`, `anthropic-version` aparece como **opcional**; a rodada 1 (P4) a dava como
+   requerida. O valor de exemplo `2026-10-21` vem da página de structured outputs, não da referência.
+
+### 6.4 Mantidos em 🔶/☑️ (não confirmados literalmente)
+
+| Item | Por que não foi promovido |
+|---|---|
+| R1 — `v1.8.1` (2026-10-21) e "Latest" | A tag `v1.8.1` **aparece** no índice da página de releases (também `v1.8.1-hotfix.2` em 02/11 e `-hotfix.3` em 20/11, `v1.7.14` em 22/10), mas a **data** da `v1.8.1` e o selo "Latest" só vieram em resumo da ferramenta. |
+| O1 — v0.2 em 24/07/2026 e v0.3 em 18/11/2026; "lançado pelo Google Cloud" | As páginas do blog do Google não foram abertas nesta rodada. (A SPEC confirma "Version 0.3", sem datas.) |
+| O3 (parcial) — repositório antigo `GoogleCloudPlatform` **depreciado** | A página do repo novo **não** traz esse texto ("No description, website, or topics provided."; README: "primarily about the Open Knowledge Format"). O repo antigo não foi aberto. |
+| O4 — "tags escalar deve ser lista YAML" como quebra da v0.3 | A SPEC diz em §4.1 "`tags`: A YAML list of short strings…" (template `tags: [<tag>, …]  # Optional`), mas **não achei** no trecho literal uma sentença de "MUST" nem o registro da quebra (a parte final da SPEC, ~13,8 mil car., veio só em resumo). |
+| O8, O10 | Não pesquisados. |
+| P1 — eventos SSE `interaction.*`/`step.*`/`[DONE]` | Ausentes da página nova (ver §6.3). |
+| P2 — `additionalProperties: false` **obrigatório** | O literal mostra `"additionalProperties": false` dentro de um exemplo cURL; a **regra** ("deve ser false") só veio em resumo. |
+| P8 — URL completa `https://api.openai.com/v1/…` e `Authorization: Bearer` | Não estavam no texto literal lido (só nos resumos). Os **caminhos** `/responses` e `/chat/completions` estão ✅. |
+| Demais linhas (R4, R10, R12, R13, K1, K7, K8, O9 "variantes", P3, P5–P7, P9–P11, L*, S*) | Fora do escopo desta rodada; seguem como na rodada 1. |
+
+### 6.5 Contagem
+
+Promovidos a ✅ nesta rodada: **14 itens** (O2, O3/O6, O5, O7, O9, K2, K3, R2, R5 e as partes citadas de P1, P2, P4, P8).
+Mantidos 🔶/☑️ após tentativa direta: R1 (data/Latest), O1, O3 (depreciação), O4, P1 (SSE), P2 (regra), P8 (URL completa/auth).
+Ressalva geral: leitura via WebFetch (extração por modelo), não bytes brutos.

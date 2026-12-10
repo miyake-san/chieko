@@ -447,6 +447,55 @@ async fn mcp_web_search_matches_python_with_local_fake_fetcher() {
     assert_mcp_outputs(&actual, &expected, None);
 }
 
+/// RE-7 com a política padrão: o legado (pós-hotfix 0.8) e o Rust recusam um servidor em loopback.
+/// O texto do erro difere (`diverges:RE-7`); o que se afirma é a **recusa** e que o Rust nem
+/// chega a conectar ao socket.
+#[tokio::test]
+async fn mcp_web_search_refuses_private_host_by_default_like_python_re7() {
+    let input = case_json("mcp", "web-search-private-blocked", "input");
+    assert_eq!(
+        input["calls"][0]["arguments"]["url"],
+        "<LOCAL_WEB_SERVER>/article"
+    );
+    let expected = expected_mcp_case("web-search-private-blocked");
+    let python_text = expected_tool_text(&expected[0]);
+    assert!(
+        python_text.contains("\"error\"") && python_text.contains("non-public address"),
+        "o legado deveria recusar o loopback: {python_text}"
+    );
+    assert!(!python_text.contains("Servidor local"));
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fetcher = kit_web_fetch::HttpFetcher::new(kit_web_fetch::FetchPolicy::default()).unwrap();
+    let handler = chieko_mcp_web_search::WebHandler::new(fetcher);
+    let output = kit_mcp_call(
+        &handler,
+        "fetch_page",
+        json!({"url": format!("http://{addr}/article")}),
+    )
+    .await
+    .unwrap();
+    // Mesmo contrato do legado (D-mcp-2): `{"error": "..."}` como texto, sem `isError`.
+    let rust: Value = serde_json::from_str(output.as_str()).unwrap();
+    let python: Value = serde_json::from_str(python_text).unwrap();
+    assert!(
+        rust["error"].as_str().is_some_and(|m| !m.is_empty()),
+        "o Rust deveria recusar o loopback com a política padrão: {rust}"
+    );
+    assert_eq!(
+        rust.as_object().map(|o| o.keys().collect::<Vec<_>>()),
+        python.as_object().map(|o| o.keys().collect::<Vec<_>>()),
+        "mesma forma de resposta (só a chave `error`)"
+    );
+    assert!(!output.as_str().contains("Servidor local"));
+    assert!(
+        matches!(listener.accept(), Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
+        "o Rust não pode ter aberto conexão com o destino bloqueado"
+    );
+}
+
 #[test]
 fn mcp_filesystem_matches_python() {
     let dir = tempfile::tempdir().unwrap();
@@ -495,6 +544,33 @@ fn assert_mcp_outputs(actual: &[(String, String)], expected: &Value, actual_id: 
             canonical_tool_pair(actual_name, actual_text, expected_text, actual_id);
         assert_eq!(actual_value, expected_value, "MCP case {actual_name}");
     }
+}
+
+/// Extrai de uma tabela renderizada (Rich ou comfy-table) o título e as células por linha,
+/// ignorando bordas, separadores, preenchimento e centralização.
+fn table_cells(output: &str) -> (String, Vec<Vec<String>>) {
+    const VERTICAL: [char; 3] = ['│', '┃', '┆'];
+    let mut title = String::new();
+    let mut rows = Vec::new();
+    for line in output.lines() {
+        if line.contains(VERTICAL) {
+            let mut cells: Vec<String> = line
+                .split(VERTICAL)
+                .map(|cell| cell.trim().to_owned())
+                .collect();
+            // bordas esquerda/direita geram fragmentos vazios nas pontas
+            if cells.first().is_some_and(String::is_empty) {
+                cells.remove(0);
+            }
+            if cells.last().is_some_and(String::is_empty) {
+                cells.pop();
+            }
+            rows.push(cells);
+        } else if !line.trim().is_empty() && line.chars().any(|c| c.is_alphanumeric()) {
+            title = line.trim().to_owned();
+        }
+    }
+    (title, rows)
 }
 
 fn fixed_uuid_number(number: u32) -> Uuid {
@@ -774,7 +850,18 @@ fn cli_commands_match_python_and_keep_documented_rich_differences() {
         .unwrap();
     let (list_code, list_output) = run_cli_case(&list_dir, &["knowledge", "list"]);
     assert_eq!(list_code, 0);
-    assert!(list_output.contains("Knowledge Vault") && list_output.contains("Nota"));
+    // FINDING-3a: bordas/centralização diferem (Rich vs comfy-table), o CONTEÚDO não.
+    let (rust_title, rust_rows) = table_cells(&list_output);
+    let (python_title, python_rows) = table_cells(expected["calls"][2]["output"].as_str().unwrap());
+    assert_eq!(rust_title, python_title);
+    assert_eq!(rust_rows, python_rows);
+    assert_eq!(
+        python_rows,
+        vec![
+            vec!["ID", "Title", "Updated"],
+            vec!["00000000", "Nota", "2025-03-09"],
+        ]
+    );
 
     let expected_research = case_json("cli", "research-basic", "expected");
     let research_dir = tempfile::tempdir().unwrap();
@@ -804,12 +891,10 @@ fn cli_commands_match_python_and_keep_documented_rich_differences() {
     let (research_list_code, research_list_output) =
         run_cli_case(&empty_research_dir, &["research", "list"]);
     assert_eq!(research_list_code, 0);
-    assert!(research_list_output.contains("Research Sessions"));
-    assert!(
-        list_expected["calls"][0]["output"]
-            .as_str()
-            .unwrap()
-            .contains("No research sessions")
+    // FINDING-3b resolvido: `chieko research list` vazio agora imprime a mesma mensagem do legado.
+    assert_eq!(
+        research_list_output,
+        list_expected["calls"][0]["output"].as_str().unwrap()
     );
 
     let rich_dir = tempfile::tempdir().unwrap();
@@ -1116,8 +1201,4 @@ fn cli_table_renderer_is_not_byte_identical_to_rich() {
     let expected_value = case_json("cli", "knowledge-basic", "expected");
     let expected = expected_value["calls"][2]["output"].as_str().unwrap();
     assert_eq!(actual, expected);
-    let empty_research_dir = tempfile::tempdir().unwrap();
-    let (_, actual_research) = run_cli_case(&empty_research_dir, &["research", "list"]);
-    let expected_research = case_json("cli", "research-list", "expected");
-    assert_eq!(actual_research, expected_research["calls"][0]["output"]);
 }

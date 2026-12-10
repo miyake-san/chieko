@@ -1,0 +1,11 @@
+[
+  {
+    "name": "fetch_page",
+    "output": [
+      {
+        "text": "{\"error\": \"Host '127.0.0.1' resolves to the non-public address 127.0.0.1; refusing to fetch it (set CHIEKO_ALLOW_PRIVATE_HOSTS=1 for deliberate local use).\"}",
+        "type": "text"
+      }
+    ]
+  }
+]

@@ -3,7 +3,7 @@
     "name": "fetch_page",
     "output": [
       {
-        "text": "{\"error\": \"Request URL is missing an 'http://' or 'https://' protocol.\"}",
+        "text": "{\"error\": \"URL scheme '' is not allowed; use http or https.\"}",
         "type": "text"
       }
     ]

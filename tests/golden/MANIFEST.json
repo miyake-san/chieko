@@ -267,6 +267,13 @@
       "input": "mcp/obsidian.input.json"
     },
     {
+      "area": "mcp",
+      "case": "web-search-private-blocked",
+      "expect": "diverges:RE-7",
+      "expected": "mcp/web-search-private-blocked.expected.json",
+      "input": "mcp/web-search-private-blocked.input.json"
+    },
+    {
       "area": "tools-list",
       "case": "knowledge",
       "expect": "identical",
@@ -339,6 +346,6 @@
   ],
   "format": 1,
   "generated_at": "2026-12-09",
-  "git_head": "147cac838d11a7808dfc24edc777acbde89ffe6a",
+  "git_head": "9ea9f2065539936780ec0ca17c443bbd9f599a53",
   "legacy_uv_lock_sha256": "c9436b963cdb2f773039b0f94e1afec000ec15c3fcee662f5ef5e70e731b8954"
 }

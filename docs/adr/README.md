@@ -62,7 +62,7 @@ proprietary or disallowed dependency with open alternatives:
 | [ADR-009](ADR-009-llm-operating-mode-tool-first-and-byok.md) | LLM Operating Mode: Tool-First Harness Delegation Before BYOK | Proposed |
 | [ADR-010](ADR-010-durable-execution-and-event-log.md) | Durable Execution and Event Log Architecture (`SqliteEventStore` First) | Proposed |
 | [ADR-011](ADR-011-storage-data-contract-markdown-sqlite.md) | Storage Data Contract for the Rust Implementation | Proposed |
-| [ADR-012](ADR-012-binary-topology-and-mcp-transport.md) | Binary Topology and MCP Transport (`kit-mcp` vs `rmcp`) | Proposed |
+| [ADR-012](ADR-012-binary-topology-and-mcp-transport.md) | Binary Topology and MCP Transport (`kit-mcp` over `rmcp` 3.13) | Accepted |
 | [ADR-013](ADR-013-secure-by-default.md) | Secure-by-Default MCP Servers, Web API and Fetching | Proposed |
 | [ADR-014](ADR-014-llm-providers-router-and-judge.md) | LLM Provider Contract, Deterministic Router, and Rubric Judge | Proposed |
 | [ADR-015](ADR-015-exportable-memory-and-componentization.md) | Exportable Memory (OKF v0.3 / Skill / Brief) and Declarative Componentization | Proposed |

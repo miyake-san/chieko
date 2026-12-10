@@ -288,6 +288,8 @@ fn research(
                     })
                     .collect();
                 writeln!(out, "{}", json!(rows))?;
+            } else if sessions.is_empty() {
+                writeln!(out, "No research sessions found.")?;
             } else {
                 let mut table = table(&["ID", "Title", "Status", "Sources"]);
                 for s in &sessions {
@@ -454,6 +456,10 @@ mod tests {
         assert_eq!(
             exec(&dir, &["knowledge", "list"]).unwrap(),
             "Vault is empty.\n"
+        );
+        assert_eq!(
+            exec(&dir, &["research", "list"]).unwrap(),
+            "No research sessions found.\n"
         );
     }
 
