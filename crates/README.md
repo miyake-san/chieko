@@ -35,6 +35,7 @@ cada crate tem seu `Cargo.toml` e testes próprios).
 | `chieko-executor` | Driver da `ResearchMachine` em **modo harness** (Fetch/Persist locais + `MemoryExportSink`/`BundleMemoryExporter` off-thread via `kit-memory-export`, tarefas `Search`/`CallLlm` com `task_id` determinístico) + **modo BYOK** (`ByokRunner` usando `kit-llm` e `kit-router`, `OffThread`) |
 | `chieko-knowledge-graph` | Grafo de conhecimento (`petgraph`), persistência SQLite (`GraphStore` WAL), extração por regex (`EntityExtractor`) e analytics determinísticos (`hubs`/`hubs_by`, `pagerank`, `subgraph_by_type`/`induced_subgraph`, `stats`) |
 | `chieko-article-generator` | Gerador determinístico de artigos Markdown em 5 formatos a partir de `KnowledgeItem` (`ArticleGenerator`, `generate_outline`) |
+| `chieko-settings` | Configuração em camadas (`~/.chieko/settings.json` + `./.chieko/settings.json` fail-closed para `llm.providers`), `KeyRef { env }`, escrita atômica de `llm.models`, cache SQLite `models.db` e resolução para `ModelCandidate`/`CapabilityTable`/`ResolvedAdapter` (`ADR-016`) |
 
 ## Binários
 
@@ -43,11 +44,11 @@ cada crate tem seu `Cargo.toml` e testes próprios).
 | `chieko-mcp-knowledge` | `chieko-knowledge-server` |
 | `chieko-mcp-research` | `chieko-research-server` |
 | `chieko-mcp-web-search` | `chieko-web-search-server` |
-| `chieko-mcp-filesystem` | `chieko-filesystem-server` |
-| `chieko-mcp-obsidian` | `chieko-obsidian-server` |
+| `chieko-mcp-filesystem` | `chieko-filesystem-server` (escrita atômica, `MAX_READ_BYTES` 1 MB, `MAX_WRITE_BYTES` 5 MiB, recusa `delete_file` em diretório) |
+| `chieko-mcp-obsidian` | `chieko-obsidian-server` (escrita atômica, `MAX_READ_BYTES` 1 MB em leitura/busca, `MAX_WRITE_BYTES` 5 MiB) |
 | `chieko-mcp-harness` | `chieko-harness-server` (3 tools: `research_start`/`research_next`/`research_submit`; log de eventos em SQLite, retoma pesquisas após reinício) |
-| `chieko-cli` | `chieko` (inclui `knowledge`, `research`, `reindex` e `memory export/verify/brief` do ADR-015) |
-| `chieko-web` | `chieko-web` (axum; `127.0.0.1:8080`; guarda `Host`/`Origin` ligada em loopback; fora de loopback exige `CHIEKO_WEB_TOKEN`) |
+| `chieko-cli` | `chieko` (`knowledge`, `research`, `reindex`, `memory export/verify/brief`, `graph stats/hubs/pagerank/neighbors/path/extract` e `article outline/generate`) |
+| `chieko-web` | `chieko-web` (axum; `127.0.0.1:8080`; 6 rotas FastAPI + 6 rotas read-only `/api/v1/graph/*`; guarda `Host`/`Origin` ligada em loopback; fora de loopback exige `CHIEKO_WEB_TOKEN`) |
 
 Cada servidor MCP é um `lib.rs` (tools + handler testável) mais um `main.rs` de poucas linhas.
 

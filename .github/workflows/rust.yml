@@ -11,13 +11,29 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       # A versão do toolchain vem de rust-toolchain.toml.
-      - run: rustup show
+      - name: Toolchain Rust
+        run: rustup show
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - name: Formatação (rustfmt)
+        run: cargo fmt --all --check
       - name: Kit independente do domínio
         run: scripts/check-kit-independence.sh
+      - name: Sem segredos em fixtures de teste
+        run: |
+          if grep -rnE '(^|[^A-Za-z0-9_])(sk-[A-Za-z0-9]|AIza[0-9A-Za-z_-]|nvapi-[A-Za-z0-9]|xai-[A-Za-z0-9])|\?key=|x-api-key"?[[:space:]]*:[[:space:]]*"?[A-Za-z0-9_-]{8,}' crates/kit/llm/tests/fixtures/ tests/golden/; then
+            echo "ERRO: possível segredo detectado em fixtures de teste." >&2
+            exit 1
+          fi
+      - name: Lint (clippy)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Compilar binários (para testes stdio de parity-tests)
+        run: cargo build --bins --locked
+      - name: Testes do workspace
+        env:
+          CHIEKO_GOLDEN_TARGET_DIR: target
+        run: cargo test --workspace --locked

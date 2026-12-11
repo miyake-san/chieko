@@ -5,11 +5,15 @@
 //!   prefixo de string;
 //! - recusa de caminho vira `isError` (no Python era texto de sucesso `Permission denied: …`);
 //! - MCP-10: `read_file` tem teto de [`MAX_READ_BYTES`];
-//! - MCP-6: modo somente-leitura (`CHIEKO_READ_ONLY=1`) recusa `write_file`/`delete_file`.
+//! - MCP-6: modo somente-leitura (`CHIEKO_READ_ONLY=1`) recusa `write_file`/`delete_file`;
+//! - KB-12: `write_file` grava de forma atômica (`tmp` no mesmo diretório + `sync_all` + `rename`)
+//!   e impõe teto defensivo [`MAX_WRITE_BYTES`].
 
 use std::{
     fs,
+    io::{self, Write as _},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use chieko_core::ChiekoConfig;
@@ -56,6 +60,9 @@ pub const INFO: ServerInfo = ServerInfo {
 
 /// Teto de leitura (MCP-10): arquivos maiores são recusados em vez de inundar o contexto.
 pub const MAX_READ_BYTES: u64 = 1_000_000;
+
+/// Teto defensivo de escrita por arquivo (5 MiB).
+pub const MAX_WRITE_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct PathArgs {
@@ -124,10 +131,22 @@ impl FsHandler {
             "write_file" => {
                 let a: WriteArgs = parse_args(args)?;
                 let path = self.resolve(&a.path)?;
+                if a.content.len() > MAX_WRITE_BYTES {
+                    return Err(ToolError::Failed(format!(
+                        "content is {} bytes, above the {MAX_WRITE_BYTES}-byte write limit",
+                        a.content.len()
+                    )));
+                }
+                if path == self.root || path.is_dir() {
+                    return Err(ToolError::Failed(format!(
+                        "Cannot write to directory '{}'.",
+                        a.path
+                    )));
+                }
                 if let Some(parent) = path.parent() {
                     fs::create_dir_all(parent).map_err(ToolError::failed)?;
                 }
-                fs::write(&path, a.content).map_err(ToolError::failed)?;
+                write_atomic(&path, a.content.as_bytes()).map_err(ToolError::failed)?;
                 let size = fs::metadata(&path).map_err(ToolError::failed)?.len();
                 Ok(ToolOutput::text(format!("Written {size} bytes.")))
             }
@@ -159,8 +178,30 @@ impl FsHandler {
             "delete_file" => {
                 let a: PathArgs = parse_args(args)?;
                 let path = self.resolve(&a.path)?;
-                if path.symlink_metadata().is_err() {
-                    return Ok(ToolOutput::text(format!("File '{}' not found.", a.path)));
+                if path == self.root {
+                    return Err(ToolError::Failed(format!(
+                        "Cannot delete directory '{}': delete_file only removes files.",
+                        a.path
+                    )));
+                }
+                let meta = match fs::symlink_metadata(&path) {
+                    Ok(meta) => meta,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                        return Ok(ToolOutput::text(format!("File '{}' not found.", a.path)));
+                    }
+                    Err(err) => return Err(ToolError::failed(err)),
+                };
+                if meta.file_type().is_symlink() {
+                    return Err(ToolError::Failed(format!(
+                        "Permission denied: refused to follow symlink '{}'.",
+                        a.path
+                    )));
+                }
+                if meta.is_dir() {
+                    return Err(ToolError::Failed(format!(
+                        "Cannot delete directory '{}': delete_file only removes files.",
+                        a.path
+                    )));
                 }
                 fs::remove_file(&path).map_err(ToolError::failed)?;
                 Ok(ToolOutput::text(format!("Deleted '{}'.", a.path)))
@@ -176,6 +217,54 @@ impl ToolHandler for FsHandler {
         let name = name.to_owned();
         blocking(move || handler.dispatch(&name, args)).await
     }
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Grava em arquivo temporário no mesmo diretório, executa `sync_all` e substitui o destino via
+/// `rename` (atômico em POSIX — KB-12), removendo o temporário em caso de erro.
+fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "target path has no parent directory",
+        )
+    })?;
+    let (tmp_path, mut file) = create_temp_file(parent)?;
+
+    let result = (|| -> io::Result<()> {
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp_path, path)
+    })();
+
+    if let Err(err) = result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn create_temp_file(parent: &Path) -> io::Result<(PathBuf, fs::File)> {
+    let pid = std::process::id();
+    for _ in 0..64 {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".chieko-tmp-{pid}-{seq}.tmp"));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate unique temporary file",
+    ))
 }
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -347,5 +436,168 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok["result"]["isError"], false);
+    }
+
+    fn tmp_leftovers(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".chieko-tmp-") || name.ends_with(".tmp"))
+            .collect()
+    }
+
+    #[test]
+    fn atomic_write_overwrites_cleanly_and_cleans_up_on_error() {
+        let (_d, h) = setup();
+        assert_eq!(
+            text(
+                &h,
+                "write_file",
+                json!({"path":"notas/a.txt","content":"v1"})
+            ),
+            "Written 2 bytes."
+        );
+        assert_eq!(
+            text(
+                &h,
+                "write_file",
+                json!({"path":"notas/a.txt","content":"versao-2"})
+            ),
+            "Written 8 bytes."
+        );
+        assert_eq!(
+            text(&h, "read_file", json!({"path":"notas/a.txt"})),
+            "versao-2"
+        );
+        assert!(tmp_leftovers(&h.root.join("notas")).is_empty());
+        assert!(tmp_leftovers(&h.root).is_empty());
+
+        // Falha no rename (alvo é diretório): erro e nenhum temporário remanescente.
+        let dir_target = h.root.join("pasta");
+        fs::create_dir(&dir_target).unwrap();
+        assert!(write_atomic(&dir_target, b"conteudo").is_err());
+        assert!(tmp_leftovers(&h.root).is_empty());
+
+        // Via dispatch, tentar escrever sobre diretório ou "." falha sem tocar o pai da raiz.
+        for bad in [".", "pasta"] {
+            assert!(
+                h.dispatch("write_file", json!({"path": bad, "content": "x"}))
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        assert!(tmp_leftovers(&h.root).is_empty());
+        assert!(tmp_leftovers(h.root.parent().unwrap()).is_empty());
+    }
+
+    #[test]
+    fn write_file_enforces_max_write_bytes() {
+        let (_d, h) = setup();
+        text(
+            &h,
+            "write_file",
+            json!({"path":"existente.txt","content":"original"}),
+        );
+
+        let too_big = "a".repeat(MAX_WRITE_BYTES + 1);
+        let err = h
+            .dispatch(
+                "write_file",
+                json!({"path":"existente.txt","content":too_big}),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, ToolError::Failed(ref msg) if msg.contains("write limit")),
+            "erro inesperado: {err}"
+        );
+        assert_eq!(
+            text(&h, "read_file", json!({"path":"existente.txt"})),
+            "original"
+        );
+
+        let err = h
+            .dispatch(
+                "write_file",
+                json!({"path":"novo.txt","content":"b".repeat(MAX_WRITE_BYTES + 1)}),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, ToolError::Failed(ref msg) if msg.contains("write limit")),
+            "erro inesperado: {err}"
+        );
+        assert!(!h.root.join("novo.txt").exists());
+        assert!(tmp_leftovers(&h.root).is_empty());
+    }
+
+    #[test]
+    fn delete_file_rejects_directories_with_clear_error() {
+        let (_d, h) = setup();
+        text(
+            &h,
+            "write_file",
+            json!({"path":"pasta/dentro.txt","content":"x"}),
+        );
+
+        for target in ["pasta", ".", ""] {
+            let err = h
+                .dispatch("delete_file", json!({"path": target}))
+                .unwrap_err();
+            assert!(
+                matches!(err, ToolError::Failed(ref msg) if msg.contains("Cannot delete directory")),
+                "{target:?}: {err}"
+            );
+        }
+        assert!(h.root.join("pasta/dentro.txt").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_file_never_follows_symlink_outside_root_or_to_directory() {
+        let (dir, h) = setup();
+        let outside_file = dir.path().join("segredo.txt");
+        fs::write(&outside_file, "intacto").unwrap();
+        let outside_dir = dir.path().join("vault-evil");
+        fs::create_dir(&outside_dir).unwrap();
+        let outside_nested = outside_dir.join("alvo.txt");
+        fs::write(&outside_nested, "intacto").unwrap();
+
+        std::os::unix::fs::symlink(&outside_file, h.root.join("link-arquivo")).unwrap();
+        std::os::unix::fs::symlink(&outside_dir, h.root.join("link-dir")).unwrap();
+        std::os::unix::fs::symlink(
+            dir.path().join("fantasma.txt"),
+            h.root.join("link-quebrado"),
+        )
+        .unwrap();
+
+        for path in [
+            "link-arquivo",
+            "link-dir",
+            "link-dir/alvo.txt",
+            "link-quebrado",
+        ] {
+            let err = h
+                .dispatch("delete_file", json!({"path": path}))
+                .unwrap_err();
+            assert!(
+                err.to_string().starts_with("Permission denied"),
+                "{path}: {err}"
+            );
+        }
+        assert!(outside_file.is_file());
+        assert!(outside_nested.is_file());
+
+        // Symlink interno apontando para diretório interno também é recusado como diretório.
+        let inner_dir = h.root.join("sub");
+        fs::create_dir(&inner_dir).unwrap();
+        std::os::unix::fs::symlink(&inner_dir, h.root.join("atalho-sub")).unwrap();
+        let err = h
+            .dispatch("delete_file", json!({"path": "atalho-sub"}))
+            .unwrap_err();
+        assert!(
+            matches!(err, ToolError::Failed(ref msg) if msg.contains("Cannot delete directory")),
+            "erro inesperado: {err}"
+        );
+        assert!(inner_dir.is_dir());
     }
 }

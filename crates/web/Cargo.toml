@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 axum.workspace = true
 chieko-core.workspace = true
+chieko-knowledge-graph = { path = "../graph" }
 chieko-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true

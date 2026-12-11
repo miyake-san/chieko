@@ -4,8 +4,15 @@
 //! Mudanças deliberadas: WEB-1 (token), WEB-2 (limite de corpo de 1 MiB), WEB-3 (busca segura,
 //! sem 500), WEB-4 (limites validados) — erros de validação são `422 {"detail": "<texto>"}`,
 //! mais simples que a lista do Pydantic (D-app-2).
+//!
+//! Analytics de grafo (ADR-003 R5, **somente leitura**): `/api/v1/graph/{stats,hubs,pagerank,
+//! entities,entities/{id}/neighbors,path}`. Ficam atrás do mesmo `HostGuard` (WEB-5) e do mesmo
+//! token Bearer (WEB-1) das demais rotas, e só funcionam se o estado tiver um [`GraphStore`]
+//! anexado via [`AppState::with_graph_store`]; caso contrário respondem
+//! `503 {"detail": "graph store unavailable"}`. Todo acesso ao SQLite roda em
+//! `spawn_blocking`.
 
-use std::{net::IpAddr, sync::Arc};
+use std::{collections::BTreeMap, collections::HashMap, net::IpAddr, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -16,6 +23,9 @@ use axum::{
     routing::get,
 };
 use chieko_core::{KnowledgeItem, Tag, time::format_ts};
+use chieko_knowledge_graph::{
+    DegreeMetric, Entity, EntityType, GraphError, GraphStore, KnowledgeGraph,
+};
 use chieko_store::Vault;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,6 +40,7 @@ pub struct AppState {
     vault: Arc<Vault>,
     token: Option<Arc<str>>,
     host_guard: Option<HostGuard>,
+    graph_store: Option<Arc<GraphStore>>,
 }
 
 impl AppState {
@@ -42,7 +53,17 @@ impl AppState {
             vault,
             token: token.filter(|t| !t.is_empty()).map(Arc::from),
             host_guard: None,
+            graph_store: None,
         }
+    }
+
+    /// Anexa o [`GraphStore`] (normalmente aberto sobre o mesmo `chieko.db` do vault, ADR-003
+    /// Alternativa A) que alimenta as rotas `/api/v1/graph/*`. Sem ele essas rotas devolvem
+    /// `503 {"detail": "graph store unavailable"}`.
+    #[must_use]
+    pub fn with_graph_store(mut self, store: Arc<GraphStore>) -> Self {
+        self.graph_store = Some(store);
+        self
     }
 
     /// Liga a validação defensiva de `Host`/`Origin` (veja [`HostGuard`]) em **todas** as rotas,
@@ -238,6 +259,15 @@ pub fn router(state: AppState) -> Router {
         .route("/knowledge", get(list).post(create))
         .route("/knowledge/search", get(search))
         .route("/knowledge/{id}", get(fetch).delete(remove))
+        .route("/api/v1/graph/stats", get(graph_stats))
+        .route("/api/v1/graph/hubs", get(graph_hubs))
+        .route("/api/v1/graph/pagerank", get(graph_pagerank))
+        .route("/api/v1/graph/entities", get(graph_entities))
+        .route(
+            "/api/v1/graph/entities/{id}/neighbors",
+            get(graph_neighbors),
+        )
+        .route("/api/v1/graph/path", get(graph_path))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route(
@@ -271,6 +301,17 @@ impl ApiError {
 
     fn not_found() -> Self {
         Self(StatusCode::NOT_FOUND, "Knowledge item not found".to_owned())
+    }
+
+    fn entity_not_found() -> Self {
+        Self(StatusCode::NOT_FOUND, "Entity not found".to_owned())
+    }
+
+    fn graph_unavailable() -> Self {
+        Self(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "graph store unavailable".to_owned(),
+        )
     }
 
     fn internal(err: impl std::fmt::Display) -> Self {
@@ -453,6 +494,351 @@ async fn remove(State(s): State<AppState>, Path(id): Path<String>) -> Result<Sta
     } else {
         Err(ApiError::not_found())
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Analytics de grafo (somente leitura) — ADR-003 R5
+// ---------------------------------------------------------------------------------------------
+
+const DEFAULT_HUBS_LIMIT: usize = 10;
+const MAX_PAGERANK_ITERATIONS: usize = 200;
+const DEFAULT_PAGERANK_ITERATIONS: usize = 20;
+const DEFAULT_DAMPING: f64 = 0.85;
+const MAX_NEIGHBOR_DEPTH: usize = 5;
+
+const ENTITY_TYPES: [EntityType; 11] = [
+    EntityType::Concept,
+    EntityType::Person,
+    EntityType::Organization,
+    EntityType::Location,
+    EntityType::Event,
+    EntityType::Document,
+    EntityType::Url,
+    EntityType::Email,
+    EntityType::Acronym,
+    EntityType::Version,
+    EntityType::Other,
+];
+
+type RawParams = Query<HashMap<String, String>>;
+
+/// Entidade no formato público: campos sempre presentes (`description` é `null` se ausente) e
+/// `properties` com chaves ordenadas.
+#[derive(Debug, Serialize)]
+struct EntityResponse {
+    id: String,
+    name: String,
+    entity_type: &'static str,
+    description: Option<String>,
+    properties: BTreeMap<String, serde_json::Value>,
+}
+
+impl From<&Entity> for EntityResponse {
+    fn from(entity: &Entity) -> Self {
+        Self {
+            id: entity.id.to_string(),
+            name: entity.name.clone(),
+            entity_type: entity.entity_type.as_str(),
+            description: entity.description.clone(),
+            properties: entity
+                .properties
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct TypeCount {
+    entity_type: &'static str,
+    count: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct StatsResponse {
+    entity_count: usize,
+    relationship_count: usize,
+    isolated_count: usize,
+    entities_by_type: Vec<TypeCount>,
+}
+
+#[derive(Debug, Serialize)]
+struct HubResponse {
+    id: String,
+    name: String,
+    entity_type: &'static str,
+    in_degree: usize,
+    out_degree: usize,
+    total_degree: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct RankResponse {
+    id: String,
+    name: String,
+    entity_type: &'static str,
+    score: f64,
+}
+
+impl ApiError {
+    fn no_path() -> Self {
+        Self(StatusCode::NOT_FOUND, "No path found".to_owned())
+    }
+}
+
+fn map_graph_error(err: GraphError) -> ApiError {
+    match err {
+        GraphError::EntityNotFound(_) | GraphError::ReferencedEntityNotFound(_) => {
+            ApiError::entity_not_found()
+        }
+        GraphError::InvalidDamping(_) => ApiError::invalid(DAMPING_DETAIL),
+        other => ApiError::internal(other),
+    }
+}
+
+const DAMPING_DETAIL: &str = "damping must be a number strictly between 0 and 1";
+
+/// Lê um parâmetro de query com valor padrão; texto não interpretável vira `422`.
+fn parse_param<T: std::str::FromStr>(
+    params: &HashMap<String, String>,
+    name: &str,
+    default: T,
+    detail: &str,
+) -> Result<T, ApiError> {
+    match params.get(name) {
+        None => Ok(default),
+        Some(raw) => raw.trim().parse().map_err(|_| ApiError::invalid(detail)),
+    }
+}
+
+fn parse_uuid_param(params: &HashMap<String, String>, name: &str) -> Result<Uuid, ApiError> {
+    params
+        .get(name)
+        .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
+        .ok_or_else(|| ApiError::invalid(format!("{name} must be a valid UUID")))
+}
+
+fn parse_entity_type(raw: &str) -> Result<EntityType, ApiError> {
+    ENTITY_TYPES
+        .iter()
+        .copied()
+        .find(|t| t.as_str().eq_ignore_ascii_case(raw.trim()))
+        .ok_or_else(|| {
+            let known: Vec<&str> = ENTITY_TYPES.iter().map(|t| t.as_str()).collect();
+            ApiError::invalid(format!("entity_type must be one of: {}", known.join(", ")))
+        })
+}
+
+fn parse_metric(raw: Option<&String>) -> Result<DegreeMetric, ApiError> {
+    match raw.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("total") => Ok(DegreeMetric::Total),
+        Some("in") => Ok(DegreeMetric::In),
+        Some("out") => Ok(DegreeMetric::Out),
+        Some(_) => Err(ApiError::invalid("metric must be one of: total, in, out")),
+    }
+}
+
+/// Copia o conteúdo atual do `chieko.db` para um grafo em memória (`KnowledgeGraph::load`).
+///
+/// `KnowledgeGraph::new` toma posse de um `GraphStore`, então o snapshot usa um store em memória
+/// próprio: o `Arc<GraphStore>` compartilhado só é lido (duas consultas), nunca escrito. Arestas
+/// com ponta ausente (o DDL não tem FK; um escritor externo poderia deixá-las órfãs) são
+/// descartadas aqui, pois `upsert_relationship` as recusaria e derrubaria a rota inteira. Custo
+/// O(V + E) por requisição (C3 do ADR-003: milhares a dezenas de milhares de nós).
+fn load_snapshot(store: &GraphStore) -> Result<KnowledgeGraph, GraphError> {
+    let snapshot = GraphStore::open_in_memory()?;
+    let mut known = std::collections::HashSet::new();
+    for entity in store.list_all_entities()? {
+        snapshot.upsert_entity(&entity)?;
+        known.insert(entity.id);
+    }
+    for relationship in store.list_all_relationships()? {
+        if known.contains(&relationship.source_id) && known.contains(&relationship.target_id) {
+            snapshot.upsert_relationship(&relationship)?;
+        }
+    }
+    let mut graph = KnowledgeGraph::new(snapshot);
+    graph.load()?;
+    Ok(graph)
+}
+
+/// Roda `f` sobre um snapshot do grafo em `spawn_blocking` (SQLite e analytics são síncronos).
+/// Sem `GraphStore` anexado → `503`, sem tocar no runtime nem entrar em pânico.
+async fn with_graph<T: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&KnowledgeGraph) -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    let store = state
+        .graph_store
+        .as_ref()
+        .map(Arc::clone)
+        .ok_or_else(ApiError::graph_unavailable)?;
+    tokio::task::spawn_blocking(move || {
+        let graph = load_snapshot(&store).map_err(map_graph_error)?;
+        f(&graph)
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+async fn graph_stats(State(s): State<AppState>) -> Result<Json<StatsResponse>, ApiError> {
+    let stats = with_graph(&s, |graph| {
+        let stats = graph.stats();
+        Ok(StatsResponse {
+            entity_count: stats.entity_count,
+            relationship_count: stats.relationship_count,
+            isolated_count: stats.isolated_count,
+            entities_by_type: stats
+                .entities_by_type
+                .iter()
+                .map(|(t, count)| TypeCount {
+                    entity_type: t.as_str(),
+                    count: *count,
+                })
+                .collect(),
+        })
+    })
+    .await?;
+    Ok(Json(stats))
+}
+
+async fn graph_hubs(
+    State(s): State<AppState>,
+    Query(params): RawParams,
+) -> Result<Json<Vec<HubResponse>>, ApiError> {
+    let limit = check_limit(parse_param(
+        &params,
+        "limit",
+        DEFAULT_HUBS_LIMIT,
+        "limit must be between 1 and 100",
+    )?)?;
+    let metric = parse_metric(params.get("metric"))?;
+    let hubs = with_graph(&s, move |graph| {
+        Ok(graph
+            .hubs_by(metric, limit)
+            .iter()
+            .map(|hub| HubResponse {
+                id: hub.entity.id.to_string(),
+                name: hub.entity.name.clone(),
+                entity_type: hub.entity.entity_type.as_str(),
+                in_degree: hub.in_degree,
+                out_degree: hub.out_degree,
+                total_degree: hub.total_degree(),
+            })
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(hubs))
+}
+
+async fn graph_pagerank(
+    State(s): State<AppState>,
+    Query(params): RawParams,
+) -> Result<Json<Vec<RankResponse>>, ApiError> {
+    let damping = parse_param(&params, "damping", DEFAULT_DAMPING, DAMPING_DETAIL)?;
+    if !(damping.is_finite() && damping > 0.0 && damping < 1.0) {
+        return Err(ApiError::invalid(DAMPING_DETAIL));
+    }
+    let iterations = parse_param(
+        &params,
+        "iterations",
+        DEFAULT_PAGERANK_ITERATIONS,
+        "iterations must be between 0 and 200",
+    )?;
+    if iterations > MAX_PAGERANK_ITERATIONS {
+        return Err(ApiError::invalid("iterations must be between 0 and 200"));
+    }
+    let weighted = parse_param(&params, "weighted", true, "weighted must be true or false")?;
+    let ranked = with_graph(&s, move |graph| {
+        let ranked = if weighted {
+            graph.pagerank(damping, iterations)
+        } else {
+            graph.pagerank_unweighted(damping, iterations)
+        }
+        .map_err(map_graph_error)?;
+        Ok(ranked
+            .iter()
+            .map(|r| RankResponse {
+                id: r.entity.id.to_string(),
+                name: r.entity.name.clone(),
+                entity_type: r.entity.entity_type.as_str(),
+                score: r.score,
+            })
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(ranked))
+}
+
+async fn graph_entities(
+    State(s): State<AppState>,
+    Query(params): RawParams,
+) -> Result<Json<Vec<EntityResponse>>, ApiError> {
+    let entity_type = params
+        .get("entity_type")
+        .map(|raw| parse_entity_type(raw))
+        .transpose()?;
+    let entities = with_graph(&s, move |graph| {
+        let mut found: Vec<&Entity> = match entity_type {
+            Some(t) => graph.entities_by_type(t),
+            None => graph.get_all_entities(),
+        };
+        // Ordem canônica (name, id), igual à dos analytics.
+        found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        Ok(found
+            .into_iter()
+            .map(EntityResponse::from)
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(entities))
+}
+
+async fn graph_neighbors(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Query(params): RawParams,
+) -> Result<Json<Vec<EntityResponse>>, ApiError> {
+    let id = Uuid::parse_str(&id).map_err(|_| ApiError::invalid("id must be a valid UUID"))?;
+    let depth: usize = parse_param(&params, "depth", 1, "depth must be between 1 and 5")?;
+    if !(1..=MAX_NEIGHBOR_DEPTH).contains(&depth) {
+        return Err(ApiError::invalid("depth must be between 1 and 5"));
+    }
+    let neighbors = with_graph(&s, move |graph| {
+        let found = graph.get_neighbors(id, depth).map_err(map_graph_error)?;
+        Ok(found
+            .into_iter()
+            .map(EntityResponse::from)
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(neighbors))
+}
+
+/// Menor caminho **direcionado** (em nº de arestas) de `from` até `to`, incluindo as pontas.
+///
+/// Contrato: `422` se `from`/`to` faltam ou não são UUID; `404 "Entity not found"` se qualquer
+/// uma das entidades não existe; `404 "No path found"` se ambas existem mas não há caminho
+/// direcionado; `from == to` (existente) devolve o caminho de uma entidade só.
+async fn graph_path(
+    State(s): State<AppState>,
+    Query(params): RawParams,
+) -> Result<Json<Vec<EntityResponse>>, ApiError> {
+    let from = parse_uuid_param(&params, "from")?;
+    let to = parse_uuid_param(&params, "to")?;
+    let path = with_graph(&s, move |graph| {
+        let path = graph.find_path(from, to).map_err(map_graph_error)?;
+        if path.is_empty() {
+            return Err(ApiError::no_path());
+        }
+        Ok(path
+            .into_iter()
+            .map(EntityResponse::from)
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(path))
 }
 
 #[cfg(test)]
@@ -1020,5 +1406,484 @@ mod tests {
         ] {
             assert_eq!(authority_host(bad), None, "{bad:?}");
         }
+    }
+
+    // ------------------------------------------------------------ /api/v1/graph/* (ADR-003 R5)
+
+    use chieko_knowledge_graph::Relationship;
+
+    const UNAVAILABLE: &str = "graph store unavailable";
+
+    fn eid(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    /// Vault + `GraphStore` sobre o MESMO arquivo `d.db` (como em `main.rs`).
+    fn graph_app(
+        token: Option<&str>,
+        guard: Option<HostGuard>,
+    ) -> (tempfile::TempDir, Router, Arc<GraphStore>) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("d.db");
+        let vault = Vault::open(&dir.path().join("v"), &db).unwrap();
+        let store = Arc::new(GraphStore::open(&db).unwrap());
+        let state = AppState::new(Arc::new(vault), token.map(str::to_owned))
+            .with_host_guard(guard)
+            .with_graph_store(Arc::clone(&store));
+        (dir, router(state), store)
+    }
+
+    /// A(concept) B(concept) C(person) D(organization) E(concept, isolada).
+    /// Arestas: A→B (x2, paralelas), A→C (peso 3), B→C, C→D.
+    /// Graus totais: A=3, B=3, C=3, D=1, E=0 (omitida dos hubs).
+    fn populate(store: &GraphStore) {
+        for (n, name, kind) in [
+            (1, "A", EntityType::Concept),
+            (2, "B", EntityType::Concept),
+            (3, "C", EntityType::Person),
+            (4, "D", EntityType::Organization),
+            (5, "E", EntityType::Concept),
+        ] {
+            store
+                .upsert_entity(&Entity::with_id(eid(n), name, kind))
+                .unwrap();
+        }
+        for (id, src, dst, weight) in [
+            (100, 1, 2, 1.0),
+            (101, 1, 2, 1.0),
+            (102, 1, 3, 3.0),
+            (103, 2, 3, 1.0),
+            (104, 3, 4, 1.0),
+        ] {
+            let mut rel = Relationship::with_id(eid(id), eid(src), eid(dst), "relates_to");
+            rel.weight = weight;
+            store.upsert_relationship(&rel).unwrap();
+        }
+    }
+
+    async fn gget(app: &Router, uri: &str) -> (StatusCode, serde_json::Value) {
+        send(app, Method::GET, uri, None, None).await
+    }
+
+    fn names(body: &serde_json::Value) -> Vec<String> {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn graph_uris() -> Vec<String> {
+        vec![
+            "/api/v1/graph/stats".to_owned(),
+            "/api/v1/graph/hubs".to_owned(),
+            "/api/v1/graph/pagerank".to_owned(),
+            "/api/v1/graph/entities".to_owned(),
+            format!("/api/v1/graph/entities/{}/neighbors", eid(1)),
+            format!("/api/v1/graph/path?from={}&to={}", eid(1), eid(4)),
+        ]
+    }
+
+    #[tokio::test]
+    async fn graph_routes_answer_503_when_no_graph_store_is_attached() {
+        // `AppState::new` sem `with_graph_store` (chamadores antigos): 503 explícito, sem pânico.
+        let (_d, app) = app(None);
+        for uri in graph_uris() {
+            let (status, body) = gget(&app, &uri).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            assert_eq!(body, json!({"detail": UNAVAILABLE}), "{uri}");
+        }
+        // as 6 rotas antigas seguem intactas
+        assert_eq!(gget(&app, "/health").await.0, StatusCode::OK);
+        assert_eq!(gget(&app, "/knowledge").await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn graph_routes_on_an_empty_graph() {
+        let (_d, app, _store) = graph_app(None, None);
+        assert_eq!(
+            gget(&app, "/api/v1/graph/stats").await,
+            (
+                StatusCode::OK,
+                json!({"entity_count":0,"relationship_count":0,"isolated_count":0,
+                       "entities_by_type":[]})
+            )
+        );
+        for uri in [
+            "/api/v1/graph/hubs",
+            "/api/v1/graph/pagerank",
+            "/api/v1/graph/entities",
+            "/api/v1/graph/entities?entity_type=person",
+        ] {
+            assert_eq!(gget(&app, uri).await, (StatusCode::OK, json!([])), "{uri}");
+        }
+        let (status, body) = gget(
+            &app,
+            &format!("/api/v1/graph/entities/{}/neighbors", eid(1)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({"detail": "Entity not found"}));
+        let (status, body) = gget(
+            &app,
+            &format!("/api/v1/graph/path?from={}&to={}", eid(1), eid(2)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({"detail": "Entity not found"}));
+    }
+
+    #[tokio::test]
+    async fn graph_stats_on_a_populated_graph() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store); // depois do router: leitura sempre vê o estado atual do banco
+        let (status, body) = gget(&app, "/api/v1/graph/stats").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            json!({
+                "entity_count": 5,
+                "relationship_count": 5,
+                "isolated_count": 1,
+                "entities_by_type": [
+                    {"entity_type": "concept", "count": 3},
+                    {"entity_type": "organization", "count": 1},
+                    {"entity_type": "person", "count": 1},
+                ],
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn graph_hubs_are_ordered_deterministically_and_honour_metric_and_limit() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+
+        let (status, body) = gget(&app, "/api/v1/graph/hubs").await;
+        assert_eq!(status, StatusCode::OK);
+        // empate em 3 → nome crescente; D=1; E (grau 0) omitida
+        assert_eq!(names(&body), ["A", "B", "C", "D"]);
+        assert_eq!(
+            body[0],
+            json!({"id": eid(1).to_string(), "name": "A", "entity_type": "concept",
+                   "in_degree": 0, "out_degree": 3, "total_degree": 3})
+        );
+        assert_eq!(body[1]["in_degree"], 2); // B: A→B duas vezes (paralelas contam)
+        assert_eq!(gget(&app, "/api/v1/graph/hubs").await.1, body, "repetível");
+
+        let (_, by_in) = gget(&app, "/api/v1/graph/hubs?metric=in").await;
+        assert_eq!(names(&by_in), ["B", "C", "D"]);
+        let (_, by_out) = gget(&app, "/api/v1/graph/hubs?metric=out&limit=2").await;
+        assert_eq!(names(&by_out), ["A", "B"]);
+        let (_, by_total) = gget(&app, "/api/v1/graph/hubs?metric=TOTAL&limit=1").await;
+        assert_eq!(names(&by_total), ["A"]);
+        assert_eq!(
+            gget(&app, "/api/v1/graph/hubs?limit=100").await.0,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn graph_hubs_reject_invalid_parameters_with_422() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+        for (uri, detail) in [
+            ("limit=0", "limit must be between 1 and 100"),
+            ("limit=101", "limit must be between 1 and 100"),
+            ("limit=abc", "limit must be between 1 and 100"),
+            ("limit=-1", "limit must be between 1 and 100"),
+            ("metric=bogus", "metric must be one of: total, in, out"),
+            ("metric=", "metric must be one of: total, in, out"),
+        ] {
+            let (status, body) = gget(&app, &format!("/api/v1/graph/hubs?{uri}")).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+            assert_eq!(body, json!({"detail": detail}), "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn graph_pagerank_is_ranked_normalised_and_deterministic() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+
+        let (status, ranks) = gget(&app, "/api/v1/graph/pagerank").await;
+        assert_eq!(status, StatusCode::OK);
+        let scores: Vec<f64> = ranks
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["score"].as_f64().unwrap())
+            .collect();
+        assert_eq!(scores.len(), 5);
+        assert!(scores.windows(2).all(|w| w[0] >= w[1]), "{scores:?}");
+        assert!((scores.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        // D (folha que absorve toda a saída de C) lidera; E, isolada, fica por último
+        assert_eq!(ranks[0]["name"], "D");
+        assert_eq!(names(&ranks).last().map(String::as_str), Some("E"));
+        assert_eq!(
+            gget(
+                &app,
+                "/api/v1/graph/pagerank?damping=0.85&iterations=20&weighted=true"
+            )
+            .await
+            .1,
+            ranks,
+            "parâmetros padrão explícitos == padrão"
+        );
+        let again = gget(&app, "/api/v1/graph/pagerank").await.1;
+        assert_eq!(again, ranks, "bit a bit determinístico entre chamadas");
+
+        let (status, unweighted) =
+            gget(&app, "/api/v1/graph/pagerank?weighted=false&iterations=50").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unweighted.as_array().unwrap().len(), 5);
+
+        // iterations=0: distribuição uniforme, ordenada por nome
+        let (_, uniform) = gget(&app, "/api/v1/graph/pagerank?iterations=0").await;
+        assert_eq!(names(&uniform), ["A", "B", "C", "D", "E"]);
+        assert!(
+            uniform
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| (r["score"].as_f64().unwrap() - 0.2).abs() < 1e-12)
+        );
+        assert_eq!(
+            gget(&app, "/api/v1/graph/pagerank?iterations=200").await.0,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn graph_pagerank_rejects_invalid_parameters_with_422() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+        for query in [
+            "damping=0",
+            "damping=1",
+            "damping=1.5",
+            "damping=-0.1",
+            "damping=nan",
+            "damping=inf",
+            "damping=abc",
+            "iterations=201",
+            "iterations=-1",
+            "iterations=x",
+            "weighted=maybe",
+        ] {
+            let (status, body) = gget(&app, &format!("/api/v1/graph/pagerank?{query}")).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+            assert!(body["detail"].is_string(), "{query}");
+        }
+        let (_, body) = gget(&app, "/api/v1/graph/pagerank?damping=1").await;
+        assert_eq!(
+            body,
+            json!({"detail": "damping must be a number strictly between 0 and 1"})
+        );
+        // grafo vazio também valida (mesmo contrato do crate)
+        let (_d2, empty, _s) = graph_app(None, None);
+        assert_eq!(
+            gget(&empty, "/api/v1/graph/pagerank?damping=2").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[tokio::test]
+    async fn graph_entities_lists_canonically_and_filters_by_type() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+
+        let (status, all) = gget(&app, "/api/v1/graph/entities").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&all), ["A", "B", "C", "D", "E"]);
+        assert_eq!(
+            all[2],
+            json!({"id": eid(3).to_string(), "name": "C", "entity_type": "person",
+                   "description": null, "properties": {}})
+        );
+        let (_, concepts) = gget(&app, "/api/v1/graph/entities?entity_type=concept").await;
+        assert_eq!(names(&concepts), ["A", "B", "E"]);
+        let (_, people) = gget(&app, "/api/v1/graph/entities?entity_type=PERSON").await;
+        assert_eq!(names(&people), ["C"]);
+        // tipo válido sem entidades: lista vazia, não erro
+        assert_eq!(
+            gget(&app, "/api/v1/graph/entities?entity_type=other").await,
+            (StatusCode::OK, json!([]))
+        );
+        for bad in ["bogus", "", "concepts"] {
+            let (status, body) =
+                gget(&app, &format!("/api/v1/graph/entities?entity_type={bad}")).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad:?}");
+            assert!(
+                body["detail"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("entity_type must be one of: concept, person"),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn graph_neighbors_are_deterministic_and_validate_depth_and_existence() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+        let uri = |id: Uuid, q: &str| format!("/api/v1/graph/entities/{id}/neighbors{q}");
+
+        // não direcionado: A→B, A→C
+        let (status, d1) = gget(&app, &uri(eid(1), "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&d1), ["B", "C"]);
+        assert_eq!(d1[0]["id"], eid(2).to_string());
+        assert_eq!(gget(&app, &uri(eid(1), "?depth=1")).await.1, d1);
+        let (_, d2) = gget(&app, &uri(eid(1), "?depth=2")).await;
+        assert_eq!(names(&d2), ["B", "C", "D"]);
+        // D só alcança C em 1 salto (predecessor: BFS não direcionado)
+        assert_eq!(names(&gget(&app, &uri(eid(4), "")).await.1), ["C"]);
+        // isolada: existe, sem vizinhos
+        assert_eq!(
+            gget(&app, &uri(eid(5), "?depth=5")).await,
+            (StatusCode::OK, json!([]))
+        );
+
+        for q in ["?depth=0", "?depth=6", "?depth=-1", "?depth=abc", "?depth="] {
+            let (status, body) = gget(&app, &uri(eid(1), q)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{q}");
+            assert_eq!(
+                body,
+                json!({"detail": "depth must be between 1 and 5"}),
+                "{q}"
+            );
+        }
+        let (status, body) = gget(&app, &uri(eid(999), "")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({"detail": "Entity not found"}));
+        let (status, body) = gget(&app, "/api/v1/graph/entities/nao-uuid/neighbors").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(body["detail"].is_string());
+    }
+
+    #[tokio::test]
+    async fn graph_path_is_the_shortest_directed_path_with_documented_404s() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+        let uri = |from: Uuid, to: Uuid| format!("/api/v1/graph/path?from={from}&to={to}");
+
+        // A→C→D (2 arestas) em vez de A→B→C→D
+        let (status, path) = gget(&app, &uri(eid(1), eid(4))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&path), ["A", "C", "D"]);
+        assert_eq!(path[0]["id"], eid(1).to_string());
+        // origem == destino: caminho de uma entidade
+        assert_eq!(names(&gget(&app, &uri(eid(2), eid(2))).await.1), ["B"]);
+
+        // direcionado: sem volta de D para A, nem até a isolada
+        for (from, to) in [(4, 1), (1, 5)] {
+            let (status, body) = gget(&app, &uri(eid(from), eid(to))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{from}->{to}");
+            assert_eq!(body, json!({"detail": "No path found"}));
+        }
+        // entidade ausente (origem ou destino)
+        for (from, to) in [(999, 1), (1, 999)] {
+            let (status, body) = gget(&app, &uri(eid(from), eid(to))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{from}->{to}");
+            assert_eq!(body, json!({"detail": "Entity not found"}));
+        }
+        // parâmetros ausentes ou malformados: 422
+        let some = eid(1);
+        for q in [
+            String::new(),
+            format!("?from={some}"),
+            format!("?to={some}"),
+            format!("?from=x&to={some}"),
+            format!("?from={some}&to=y"),
+        ] {
+            let (status, body) = gget(&app, &format!("/api/v1/graph/path{q}")).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{q}");
+            assert!(
+                body["detail"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("must be a valid UUID")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn token_web1_protects_every_graph_route() {
+        let (_d, app, store) = graph_app(Some("s3cret"), None);
+        populate(&store);
+        for uri in graph_uris() {
+            for bad in [None, Some("errado"), Some("s3crets")] {
+                let (status, body) = send(&app, Method::GET, &uri, None, bad).await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri} {bad:?}");
+                assert_eq!(body, json!({"detail": "Unauthorized"}));
+            }
+            assert_eq!(
+                send(&app, Method::GET, &uri, None, Some("s3cret")).await.0,
+                StatusCode::OK,
+                "{uri}"
+            );
+        }
+        // /health continua público
+        assert_eq!(gget(&app, "/health").await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn host_guard_web5_protects_every_graph_route() {
+        let (_d, app, store) = graph_app(Some("s3cret"), Some(HostGuard::loopback()));
+        populate(&store);
+        for uri in graph_uris() {
+            // Host forjado: 403 antes do token, mesmo com token correto
+            for headers in [
+                &[("host", "evil.example")][..],
+                &[("host", "evil.example"), ("authorization", "Bearer s3cret")][..],
+                &[
+                    ("host", "localhost"),
+                    ("origin", "http://evil.example"),
+                    ("authorization", "Bearer s3cret"),
+                ][..],
+            ] {
+                assert_eq!(
+                    get_with(&app, &uri, headers).await,
+                    StatusCode::FORBIDDEN,
+                    "{uri} {headers:?}"
+                );
+            }
+            // Host bom sem token: 401; com token: 200
+            assert_eq!(
+                get_with(&app, &uri, &[("host", "localhost:8080")]).await,
+                StatusCode::UNAUTHORIZED,
+                "{uri}"
+            );
+            assert_eq!(
+                get_with(
+                    &app,
+                    &uri,
+                    &[
+                        ("host", "localhost:8080"),
+                        ("authorization", "Bearer s3cret")
+                    ]
+                )
+                .await,
+                StatusCode::OK,
+                "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn graph_routes_are_read_only() {
+        let (_d, app, store) = graph_app(None, None);
+        populate(&store);
+        for uri in graph_uris() {
+            for method in [Method::POST, Method::PUT, Method::DELETE, Method::PATCH] {
+                let (status, _) =
+                    send(&app, method.clone(), &uri, Some(json!({"x": 1})), None).await;
+                assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {uri}");
+            }
+        }
+        // nada foi alterado
+        assert_eq!(gget(&app, "/api/v1/graph/stats").await.1["entity_count"], 5);
     }
 }

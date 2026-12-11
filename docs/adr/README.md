@@ -60,10 +60,10 @@ proprietary or disallowed dependency with open alternatives:
 | [ADR-007](ADR-007-rewrite-platform-in-rust.md) | Rewrite the Chieko Platform in Rust (Incremental) — amends ADR-001 R4/C4 | Accepted |
 | [ADR-008](ADR-008-sans-io-research-core-fsm.md) | Sans-IO Research Core (Pure State Machine and Recorded Effects) | Proposed |
 | [ADR-009](ADR-009-llm-operating-mode-tool-first-and-byok.md) | LLM Operating Mode: Tool-First Harness Delegation Before BYOK | Proposed |
-| [ADR-010](ADR-010-durable-execution-and-event-log.md) | Durable Execution and Event Log Architecture (`SqliteEventStore` First) | Proposed |
-| [ADR-011](ADR-011-storage-data-contract-markdown-sqlite.md) | Storage Data Contract for the Rust Implementation | Proposed |
+| [ADR-010](ADR-010-durable-execution-and-event-log.md) | Durable Execution and Event Log Architecture (`SqliteEventStore` First) | Accepted |
+| [ADR-011](ADR-011-storage-data-contract-markdown-sqlite.md) | Storage Data Contract for the Rust Implementation | Accepted |
 | [ADR-012](ADR-012-binary-topology-and-mcp-transport.md) | Binary Topology and MCP Transport (`kit-mcp` over `rmcp` 3.13) | Accepted |
-| [ADR-013](ADR-013-secure-by-default.md) | Secure-by-Default MCP Servers, Web API and Fetching | Proposed |
+| [ADR-013](ADR-013-secure-by-default.md) | Secure-by-Default MCP Servers, Web API and Fetching | Accepted |
 | [ADR-014](ADR-014-llm-providers-router-and-judge.md) | LLM Provider Contract, Deterministic Router, and Rubric Judge | Proposed |
 | [ADR-015](ADR-015-exportable-memory-and-componentization.md) | Exportable Memory (OKF v0.3 / Skill / Brief) and Declarative Componentization | Proposed |
 | [ADR-016](ADR-016-model-discovery-selection-and-settings.md) | Model Discovery, User Selection, and Layered Settings (`settings.json` + SQLite catalog cache) — clarifies ADR-014 R2 | Proposed |
@@ -114,12 +114,14 @@ ADR-005  Orchestration: how research/writing workflows call ADR-001's servers an
 - **Superseded by ADR-XXX** — replaced by a later decision; the old record stays as history.
 - **Deprecated** — no longer applicable (e.g., the feature it governed was removed).
 
-`ADR-000`, `ADR-007`, and `ADR-012` are `Accepted` (so ADR-007's amendment to ADR-001 R4/C4 and
-ADR-012's adoption of `rmcp` behind `kit-mcp` are active); `ADR-001` through `ADR-006`,
-`ADR-008` through `ADR-011`, and `ADR-013` through `ADR-016` remain `Proposed`: they are
-architectural recommendations for review, not yet implementation commitments. Moving any of them to
-`Accepted` should happen in the pull request that begins implementing it, per ADR-000's migration
-path.
+`ADR-000`, `ADR-007`, `ADR-010`, `ADR-011`, `ADR-012`, and `ADR-013` are `Accepted` (covering the
+ADR process, the Rust strangler migration amending ADR-001 R4/C4, the SQLite event log, the
+Markdown+SQLite data contract, `rmcp` 3.13 behind `kit-mcp`, and the secure-by-default guarantees);
+`ADR-001` through `ADR-006`, `ADR-008`, `ADR-009`, and `ADR-014` through `ADR-016` remain
+`Proposed`: they are architectural recommendations for review, not yet implementation commitments.
+Moving any of them to `Accepted` should happen in the pull request that closes its verification
+gate, per ADR-000's migration path. (See also [`docs/settings.md`](../settings.md) for the
+`settings.json` reference accompanying `ADR-016`.)
 
 ## Adding a new ADR
 

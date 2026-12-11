@@ -1,6 +1,6 @@
 [package]
 name = "chieko-cli"
-description = "CLI do Chieko: knowledge add/search/list, research new/list/report, memory export/verify/brief, reindex."
+description = "CLI do Chieko: knowledge add/search/list, research new/list/report, memory export/verify/brief, graph stats/hubs/pagerank/neighbors/path/extract, article outline/generate, reindex."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,8 @@ path = "src/main.rs"
 chieko-core.workspace = true
 chieko-research.workspace = true
 chieko-store.workspace = true
+chieko-knowledge-graph = { path = "../graph" }
+chieko-article-generator = { path = "../article-generator" }
 chrono.workspace = true
 clap.workspace = true
 comfy-table.workspace = true

@@ -11,6 +11,7 @@
 use std::{net::IpAddr, process::ExitCode, sync::Arc};
 
 use chieko_core::ChiekoConfig;
+use chieko_knowledge_graph::GraphStore;
 use chieko_store::Vault;
 use chieko_web::{AppState, HostGuard, router, validate_bind};
 
@@ -49,7 +50,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = ChiekoConfig::from_env()?;
     config.ensure_dirs()?;
     let vault = Vault::open(&config.vault_path, &config.db_path)?;
-    let app = router(AppState::new(Arc::new(vault), token).with_host_guard(host_guard.clone()));
+    // ADR-003 Alternativa A: o grafo vive no mesmo `chieko.db` do vault (rotas `/api/v1/graph/*`).
+    let graph_store = GraphStore::open(&config.db_path)?;
+    let app = router(
+        AppState::new(Arc::new(vault), token)
+            .with_host_guard(host_guard.clone())
+            .with_graph_store(Arc::new(graph_store)),
+    );
 
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     tracing::info!(

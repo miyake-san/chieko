@@ -300,7 +300,9 @@ dependencies = [
 name = "chieko-cli"
 version = "0.1.0"
 dependencies = [
+ "chieko-article-generator",
  "chieko-core",
+ "chieko-knowledge-graph",
  "chieko-research",
  "chieko-store",
  "chrono",
@@ -477,6 +479,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "chieko-settings"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "kit-llm",
+ "kit-router",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "chieko-spikes"
 version = "0.1.0"
 dependencies = [
@@ -514,6 +531,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chieko-core",
+ "chieko-knowledge-graph",
  "chieko-store",
  "serde",
  "serde_json",

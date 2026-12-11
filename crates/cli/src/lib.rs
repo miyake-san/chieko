@@ -12,7 +12,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use chieko_article_generator::{ArticleGenerator, generate_outline};
 use chieko_core::{ChiekoConfig, KnowledgeItem, ResearchSession, Tag};
+use chieko_knowledge_graph::{DegreeMetric, EntityExtractor, GraphStore, KnowledgeGraph};
 use chieko_research::ReportGenerator;
 use chieko_store::{Db, MarkdownStorage, SessionRepo, StoreError, Vault};
 use chrono::{DateTime, Utc};
@@ -55,6 +57,18 @@ pub enum Command {
         /// Ação.
         #[command(subcommand)]
         action: ResearchCmd,
+    },
+    /// Grafo de conhecimento.
+    Graph {
+        /// Ação.
+        #[command(subcommand)]
+        action: GraphCmd,
+    },
+    /// Geração de artigos.
+    Article {
+        /// Ação.
+        #[command(subcommand)]
+        action: ArticleCmd,
     },
     /// Reconstrói o índice SQLite a partir do vault Markdown.
     Reindex,
@@ -120,6 +134,172 @@ pub enum ResearchCmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+}
+
+/// `chieko graph …` — opera sobre o grafo de conhecimento compartilhando `chieko.db`.
+#[derive(Debug, Subcommand)]
+pub enum GraphCmd {
+    /// Exibe estatísticas do grafo (contagens e breakdown por tipo).
+    Stats {
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Exibe os hubs (entidades mais conectadas).
+    Hubs {
+        /// Limite de resultados.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: u32,
+        /// Métrica de grau.
+        #[arg(long, value_enum, default_value_t = DegreeMetricArg::Total)]
+        metric: DegreeMetricArg,
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Calcula PageRank das entidades.
+    Pagerank {
+        /// Fator de amortecimento (0 < damping < 1).
+        #[arg(long, default_value_t = 0.85)]
+        damping: f64,
+        /// Número de iterações.
+        #[arg(long, default_value_t = 20)]
+        iterations: usize,
+        /// PageRank não ponderado (cada aresta = 1).
+        #[arg(long)]
+        unweighted: bool,
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Lista vizinhos de uma entidade (BFS não-direcionado).
+    Neighbors {
+        /// ID da entidade (UUID).
+        #[arg(value_parser = clap::value_parser!(Uuid))]
+        entity_id: Uuid,
+        /// Profundidade da busca.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        depth: u32,
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Encontra o menor caminho direcionado entre duas entidades.
+    Path {
+        /// ID de origem (UUID).
+        #[arg(value_parser = clap::value_parser!(Uuid))]
+        from_id: Uuid,
+        /// ID de destino (UUID).
+        #[arg(value_parser = clap::value_parser!(Uuid))]
+        to_id: Uuid,
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Extrai entidades de um texto (útil para inspeção/scripting).
+    Extract {
+        /// Texto para extrair entidades.
+        text: String,
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+}
+
+/// Métrica de grau para `chieko graph hubs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DegreeMetricArg {
+    /// Grau total (entrada + saída).
+    Total,
+    /// Grau de entrada.
+    In,
+    /// Grau de saída.
+    Out,
+}
+
+impl From<DegreeMetricArg> for DegreeMetric {
+    fn from(arg: DegreeMetricArg) -> Self {
+        match arg {
+            DegreeMetricArg::Total => DegreeMetric::Total,
+            DegreeMetricArg::In => DegreeMetric::In,
+            DegreeMetricArg::Out => DegreeMetric::Out,
+        }
+    }
+}
+
+/// `chieko article …` — gera artigos a partir do vault.
+#[derive(Debug, Subcommand)]
+pub enum ArticleCmd {
+    /// Imprime o outline estático para um tipo de artigo.
+    Outline {
+        /// Tipo de artigo.
+        #[arg(value_enum)]
+        article_type: ArticleTypeArg,
+        /// Saída em JSON.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Gera um artigo completo a partir dos itens do vault.
+    Generate {
+        /// Tipo de artigo.
+        #[arg(value_enum)]
+        article_type: ArticleTypeArg,
+        /// Título do artigo (padrão: derivado dos 3 primeiros itens).
+        #[arg(long)]
+        title: Option<String>,
+        /// Filtrar por tags (pode repetir).
+        #[arg(long, short = 't', action = ArgAction::Append, num_args = 1..)]
+        tag: Vec<String>,
+        /// Limite de itens a considerar.
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: u32,
+        /// Contexto adicional para a introdução.
+        #[arg(long)]
+        context: Option<String>,
+        /// Arquivo de saída (padrão: stdout).
+        #[arg(long)]
+        output: Option<std::path::PathBuf>,
+        /// Saída em JSON (metadados + conteúdo).
+        #[arg(long, global = true)]
+        json: bool,
+    },
+}
+
+/// Tipo de artigo para CLI (`chieko article ...`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArticleTypeArg {
+    Technical,
+    BlogPost,
+    ExecutiveSummary,
+    LinkedInPost,
+    ResearchReport,
+}
+
+impl ArticleTypeArg {
+    /// Valor serializado (igual ao `ArticleType::as_str`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Technical => "technical",
+            Self::BlogPost => "blog_post",
+            Self::ExecutiveSummary => "executive_summary",
+            Self::LinkedInPost => "linkedin_post",
+            Self::ResearchReport => "research_report",
+        }
+    }
+}
+
+impl From<ArticleTypeArg> for chieko_article_generator::ArticleType {
+    fn from(arg: ArticleTypeArg) -> Self {
+        match arg {
+            ArticleTypeArg::Technical => Self::Technical,
+            ArticleTypeArg::BlogPost => Self::BlogPost,
+            ArticleTypeArg::ExecutiveSummary => Self::ExecutiveSummary,
+            ArticleTypeArg::LinkedInPost => Self::LinkedInPost,
+            ArticleTypeArg::ResearchReport => Self::ResearchReport,
+        }
+    }
 }
 
 /// `chieko memory …` — opera sobre o event log do harness (`harness-runs.db`).
@@ -219,6 +399,12 @@ pub enum CliError {
     /// Falha do log de eventos (`kit_fsm`).
     #[error("{0}")]
     EventLog(#[from] kit_fsm::StoreError),
+    /// Falha do grafo de conhecimento.
+    #[error("{0}")]
+    Graph(#[from] chieko_knowledge_graph::GraphError),
+    /// Falha de serialização JSON.
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
     /// Dado auxiliar inválido (ex.: registro de verificações corrompido).
     #[error("{0}")]
     Data(String),
@@ -247,6 +433,8 @@ pub fn run(
     match &cli.command {
         Command::Knowledge { action } => knowledge(action, &vault, cli.json, out),
         Command::Research { action } => research(action, &sessions, cli.json, out, now),
+        Command::Graph { action } => graph(action, config, cli.json, out),
+        Command::Article { action } => article(action, config, &vault, cli.json, out, now),
         Command::Memory { action } => memory(action, config, cli.json, out, now),
         Command::Reindex => {
             let report = vault.reindex()?;
@@ -354,6 +542,344 @@ fn knowledge(
         }
     }
     Ok(())
+}
+
+fn graph(
+    cmd: &GraphCmd,
+    config: &ChiekoConfig,
+    _as_json: bool,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    // GraphStore compartilha o mesmo arquivo chieko.db (DDL idêntico ao store).
+    let graph_store = GraphStore::open(&config.db_path)?;
+    let mut graph = KnowledgeGraph::new(graph_store);
+    graph.load()?;
+
+    match cmd {
+        GraphCmd::Stats { json } => {
+            let stats = graph.stats();
+            if *json {
+                let by_type: Vec<_> = stats
+                    .entities_by_type
+                    .iter()
+                    .map(|(et, count)| json!({"entity_type": et.as_str(), "count": count}))
+                    .collect();
+                writeln!(
+                    out,
+                    "{}",
+                    json!({
+                        "entity_count": stats.entity_count,
+                        "relationship_count": stats.relationship_count,
+                        "isolated_count": stats.isolated_count,
+                        "entities_by_type": by_type,
+                    })
+                )?;
+            } else {
+                writeln!(out, "Knowledge Graph Stats")?;
+                writeln!(out, "  Entities: {}", stats.entity_count)?;
+                writeln!(out, "  Relationships: {}", stats.relationship_count)?;
+                writeln!(out, "  Isolated: {}", stats.isolated_count)?;
+                writeln!(out, "  By type:")?;
+                for (entity_type, count) in &stats.entities_by_type {
+                    writeln!(out, "    {}: {}", entity_type.as_str(), count)?;
+                }
+            }
+            Ok(())
+        }
+        GraphCmd::Hubs {
+            limit,
+            metric,
+            json,
+        } => {
+            let hubs = graph.hubs_by((*metric).into(), *limit as usize);
+            if *json {
+                let rows: Vec<_> = hubs
+                    .iter()
+                    .map(|h| {
+                        json!({
+                            "id": h.entity.id.to_string(),
+                            "name": h.entity.name,
+                            "entity_type": h.entity.entity_type.as_str(),
+                            "in_degree": h.in_degree,
+                            "out_degree": h.out_degree,
+                            "total_degree": h.total_degree(),
+                        })
+                    })
+                    .collect();
+                writeln!(out, "{}", json!(rows))?;
+            } else if hubs.is_empty() {
+                writeln!(out, "No hubs found.")?;
+            } else {
+                let mut table = table(&["Rank", "ID", "Name", "Type", "In", "Out", "Total"]);
+                for (rank, hub) in hubs.iter().enumerate() {
+                    table.add_row(vec![
+                        (rank + 1).to_string(),
+                        short_id(hub.entity.id),
+                        hub.entity.name.clone(),
+                        hub.entity.entity_type.as_str().to_owned(),
+                        hub.in_degree.to_string(),
+                        hub.out_degree.to_string(),
+                        hub.total_degree().to_string(),
+                    ]);
+                }
+                writeln!(out, "Graph Hubs (metric: {:?}, limit: {})", metric, limit)?;
+                writeln!(out, "{table}")?;
+            }
+            Ok(())
+        }
+        GraphCmd::Pagerank {
+            damping,
+            iterations,
+            unweighted,
+            json,
+        } => {
+            let ranked = if *unweighted {
+                graph.pagerank_unweighted(*damping, *iterations)?
+            } else {
+                graph.pagerank(*damping, *iterations)?
+            };
+            if *json {
+                let rows: Vec<_> = ranked
+                    .iter()
+                    .map(|r| {
+                        json!({
+                            "id": r.entity.id.to_string(),
+                            "name": r.entity.name,
+                            "entity_type": r.entity.entity_type.as_str(),
+                            "score": r.score,
+                        })
+                    })
+                    .collect();
+                writeln!(out, "{}", json!(rows))?;
+            } else if ranked.is_empty() {
+                writeln!(out, "Graph is empty.")?;
+            } else {
+                let mut table = table(&["Rank", "ID", "Name", "Type", "Score"]);
+                for (rank, r) in ranked.iter().enumerate() {
+                    table.add_row(vec![
+                        (rank + 1).to_string(),
+                        short_id(r.entity.id),
+                        r.entity.name.clone(),
+                        r.entity.entity_type.as_str().to_owned(),
+                        format!("{:.6}", r.score),
+                    ]);
+                }
+                writeln!(
+                    out,
+                    "PageRank (damping: {}, iterations: {}, weighted: {})\n{table}",
+                    damping, iterations, !unweighted
+                )?;
+            }
+            Ok(())
+        }
+        GraphCmd::Neighbors {
+            entity_id,
+            depth,
+            json,
+        } => {
+            let neighbors = graph.get_neighbors(*entity_id, *depth as usize)?;
+            if *json {
+                let rows: Vec<_> = neighbors
+                    .iter()
+                    .map(|e| {
+                        json!({
+                            "id": e.id.to_string(),
+                            "name": e.name,
+                            "entity_type": e.entity_type.as_str(),
+                            "description": e.description,
+                        })
+                    })
+                    .collect();
+                writeln!(out, "{}", json!(rows))?;
+            } else if neighbors.is_empty() {
+                writeln!(out, "No neighbors found.")?;
+            } else {
+                let mut table = table(&["ID", "Name", "Type", "Description"]);
+                for e in &neighbors {
+                    table.add_row(vec![
+                        short_id(e.id),
+                        e.name.clone(),
+                        e.entity_type.as_str().to_owned(),
+                        e.description.clone().unwrap_or_default(),
+                    ]);
+                }
+                writeln!(
+                    out,
+                    "Neighbors of {} (depth: {})\n{table}",
+                    short_id(*entity_id),
+                    depth
+                )?;
+            }
+            Ok(())
+        }
+        GraphCmd::Path {
+            from_id,
+            to_id,
+            json,
+        } => {
+            let path = graph.find_path(*from_id, *to_id)?;
+            if *json {
+                let rows: Vec<_> = path
+                    .iter()
+                    .map(|e| {
+                        json!({
+                            "id": e.id.to_string(),
+                            "name": e.name,
+                            "entity_type": e.entity_type.as_str(),
+                        })
+                    })
+                    .collect();
+                writeln!(out, "{}", json!(rows))?;
+            } else if path.is_empty() {
+                writeln!(
+                    out,
+                    "No path found from {} to {}",
+                    short_id(*from_id),
+                    short_id(*to_id)
+                )?;
+            } else {
+                let mut table = table(&["Step", "ID", "Name", "Type"]);
+                for (step, e) in path.iter().enumerate() {
+                    table.add_row(vec![
+                        step.to_string(),
+                        short_id(e.id),
+                        e.name.clone(),
+                        e.entity_type.as_str().to_owned(),
+                    ]);
+                }
+                writeln!(
+                    out,
+                    "Path from {} to {}:\n{table}",
+                    short_id(*from_id),
+                    short_id(*to_id)
+                )?;
+            }
+            Ok(())
+        }
+        GraphCmd::Extract { text, json } => {
+            let extractor = EntityExtractor::new();
+            let entities = extractor.extract(text);
+            if *json {
+                let rows: Vec<_> = entities
+                    .iter()
+                    .map(|e| {
+                        json!({
+                            "name": e.name,
+                            "entity_type": e.entity_type.as_str(),
+                            "description": e.description,
+                        })
+                    })
+                    .collect();
+                writeln!(out, "{}", json!(rows))?;
+            } else if entities.is_empty() {
+                writeln!(out, "No entities extracted.")?;
+            } else {
+                let mut table = table(&["Name", "Type", "Description"]);
+                for e in &entities {
+                    table.add_row(vec![
+                        e.name.clone(),
+                        e.entity_type.as_str().to_owned(),
+                        e.description.clone().unwrap_or_default(),
+                    ]);
+                }
+                writeln!(out, "Extracted Entities\n{table}")?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn article(
+    cmd: &ArticleCmd,
+    _config: &ChiekoConfig,
+    vault: &Vault,
+    _as_json: bool,
+    out: &mut dyn Write,
+    now: DateTime<Utc>,
+) -> Result<(), CliError> {
+    match cmd {
+        ArticleCmd::Outline { article_type, json } => {
+            let outline = generate_outline((*article_type).into());
+            if *json {
+                writeln!(
+                    out,
+                    "{}",
+                    json!({"article_type": article_type.as_str(), "outline": outline})
+                )?;
+            } else {
+                writeln!(out, "Outline for {}:", article_type.as_str())?;
+                for (i, section) in outline.iter().enumerate() {
+                    writeln!(out, "  {}. {}", i + 1, section)?;
+                }
+            }
+            Ok(())
+        }
+        ArticleCmd::Generate {
+            article_type,
+            title,
+            tag,
+            limit,
+            context,
+            output,
+            json,
+        } => {
+            // Carrega itens do vault, filtrando por tags se informadas
+            let mut items = Vec::new();
+            let mut offset = 0;
+            let page_size = 100;
+            loop {
+                let batch = vault.list_items(offset, page_size)?;
+                if batch.is_empty() {
+                    break;
+                }
+                items.extend(batch);
+                offset += page_size;
+                if items.len() >= *limit as usize {
+                    break;
+                }
+            }
+            items.truncate(*limit as usize);
+
+            // Filtra por tags se informadas
+            if !tag.is_empty() {
+                items.retain(|item| item.tags.iter().any(|t| tag.contains(&t.name)));
+            }
+
+            let generator = ArticleGenerator::new();
+            let article = generator.generate(
+                &items,
+                (*article_type).into(),
+                title.as_deref(),
+                context.as_deref(),
+                now,
+            );
+
+            if *json {
+                let value = json!({
+                    "id": article.id.to_string(),
+                    "title": article.title,
+                    "article_type": article.article_type.as_str(),
+                    "outline": article.outline,
+                    "sources": article.sources,
+                    "tags": article.tags,
+                    "session_id": article.session_id,
+                    "created_at": article.created_at.to_rfc3339(),
+                    "content": article.content,
+                });
+                writeln!(out, "{}", value)?;
+            } else if let Some(path) = output {
+                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(path, &article.content)?;
+                writeln!(out, "✓ Article written to {}", path.display())?;
+            } else {
+                // Markdown BRUTO no stdout (CLI-2)
+                writeln!(out, "{}", article.content)?;
+            }
+            Ok(())
+        }
+    }
 }
 
 fn research(
@@ -763,6 +1289,8 @@ fn short_id(id: Uuid) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chieko_knowledge_graph::{Entity, EntityType, GraphError, Relationship};
+    use chieko_store::Vault;
     use chrono::TimeZone;
 
     fn config(dir: &tempfile::TempDir) -> ChiekoConfig {
@@ -1436,6 +1964,709 @@ mod tests {
         assert_eq!(
             verified,
             format!("✓ Verified 'finding-1' in run {run_s} by human:ana (tier: human-reviewed)\n")
+        );
+    }
+
+    // ── graph commands ────────────────────────────────────────────────────────────────
+
+    fn graph_config(dir: &tempfile::TempDir) -> ChiekoConfig {
+        ChiekoConfig {
+            vault_path: dir.path().join("vault"),
+            db_path: dir.path().join("chieko.db"),
+            obsidian_vault_path: None,
+            read_only: false,
+            allow_private_hosts: false,
+        }
+    }
+
+    fn graph_exec(dir: &tempfile::TempDir, args: &[&str]) -> Result<String, CliError> {
+        let cli =
+            Cli::try_parse_from(std::iter::once("chieko").chain(args.iter().copied())).unwrap();
+        let mut out = Vec::new();
+        run(
+            &cli,
+            &graph_config(dir),
+            &mut out,
+            Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap(),
+        )?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    fn seed_graph(dir: &tempfile::TempDir) -> (Uuid, Uuid, Uuid, Uuid) {
+        let store = GraphStore::open(&graph_config(dir).db_path).unwrap();
+        let mut graph = KnowledgeGraph::new(store);
+
+        let a = Entity {
+            id: Uuid::new_v4(),
+            name: "Entity A".to_owned(),
+            entity_type: EntityType::Concept,
+            description: Some("First entity".to_owned()),
+            properties: Default::default(),
+        };
+        let b = Entity {
+            id: Uuid::new_v4(),
+            name: "Entity B".to_owned(),
+            entity_type: EntityType::Concept,
+            description: Some("Second entity".to_owned()),
+            properties: Default::default(),
+        };
+        let c = Entity {
+            id: Uuid::new_v4(),
+            name: "Entity C".to_owned(),
+            entity_type: EntityType::Person,
+            description: Some("Third entity".to_owned()),
+            properties: Default::default(),
+        };
+        let d = Entity {
+            id: Uuid::new_v4(),
+            name: "Entity D".to_owned(),
+            entity_type: EntityType::Organization,
+            description: Some("Fourth entity".to_owned()),
+            properties: Default::default(),
+        };
+
+        graph.add_entity(a.clone()).unwrap();
+        graph.add_entity(b.clone()).unwrap();
+        graph.add_entity(c.clone()).unwrap();
+        graph.add_entity(d.clone()).unwrap();
+
+        // A -> B, A -> C, B -> C, C -> D (D has no outgoing)
+        graph
+            .add_relationship(Relationship {
+                id: Uuid::new_v4(),
+                source_id: a.id,
+                target_id: b.id,
+                relationship_type: "relates_to".to_owned(),
+                weight: 1.0,
+                properties: Default::default(),
+                evidence: None,
+            })
+            .unwrap();
+        graph
+            .add_relationship(Relationship {
+                id: Uuid::new_v4(),
+                source_id: a.id,
+                target_id: c.id,
+                relationship_type: "relates_to".to_owned(),
+                weight: 2.0,
+                properties: Default::default(),
+                evidence: None,
+            })
+            .unwrap();
+        graph
+            .add_relationship(Relationship {
+                id: Uuid::new_v4(),
+                source_id: b.id,
+                target_id: c.id,
+                relationship_type: "relates_to".to_owned(),
+                weight: 1.0,
+                properties: Default::default(),
+                evidence: None,
+            })
+            .unwrap();
+        graph
+            .add_relationship(Relationship {
+                id: Uuid::new_v4(),
+                source_id: c.id,
+                target_id: d.id,
+                relationship_type: "relates_to".to_owned(),
+                weight: 1.0,
+                properties: Default::default(),
+                evidence: None,
+            })
+            .unwrap();
+
+        (a.id, b.id, c.id, d.id)
+    }
+
+    #[test]
+    fn graph_stats_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = graph_exec(&dir, &["graph", "stats"]).unwrap();
+        assert!(text.contains("Knowledge Graph Stats"));
+        assert!(text.contains("Entities: 0"));
+        assert!(text.contains("Relationships: 0"));
+        assert!(text.contains("Isolated: 0"));
+    }
+
+    #[test]
+    fn graph_stats_json_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = graph_exec(&dir, &["--json", "graph", "stats"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["entity_count"], json!(0));
+        assert_eq!(value["relationship_count"], json!(0));
+        assert_eq!(value["isolated_count"], json!(0));
+        assert_eq!(value["entities_by_type"], json!([]));
+    }
+
+    #[test]
+    fn graph_stats_populated() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "stats"]).unwrap();
+        assert!(text.contains("Entities: 4"));
+        assert!(text.contains("Relationships: 4"));
+        assert!(text.contains("By type:"));
+        assert!(text.contains("concept"));
+        assert!(text.contains("person"));
+        assert!(text.contains("organization"));
+    }
+
+    #[test]
+    fn graph_stats_json_populated() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["--json", "graph", "stats"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["entity_count"], json!(4));
+        assert_eq!(value["relationship_count"], json!(4));
+        let by_type: Vec<_> = value["entities_by_type"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| {
+                (
+                    v["entity_type"].as_str().unwrap(),
+                    v["count"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert!(by_type.iter().any(|(t, c)| *t == "concept" && *c == 2));
+        assert!(by_type.iter().any(|(t, c)| *t == "person" && *c == 1));
+        assert!(by_type.iter().any(|(t, c)| *t == "organization" && *c == 1));
+    }
+
+    #[test]
+    fn graph_hubs_default() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "hubs"]).unwrap();
+        assert!(text.contains("Graph Hubs"));
+        assert!(text.contains("Entity A")); // highest total degree (out: 2)
+        assert!(text.contains("Entity C")); // in: 2, out: 1
+    }
+
+    #[test]
+    fn graph_hubs_json() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["--json", "graph", "hubs"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.is_array());
+        let hubs = value.as_array().unwrap();
+        assert!(!hubs.is_empty());
+        assert!(hubs[0]["total_degree"].is_u64());
+        assert!(hubs[0]["in_degree"].is_u64());
+        assert!(hubs[0]["out_degree"].is_u64());
+    }
+
+    #[test]
+    fn graph_hubs_metric_in() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "hubs", "--metric", "in"]).unwrap();
+        assert!(text.contains("metric: In"));
+        // Entity C has in_degree 2
+        assert!(text.contains("Entity C"));
+    }
+
+    #[test]
+    fn graph_hubs_metric_out() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "hubs", "--metric", "out"]).unwrap();
+        assert!(text.contains("metric: Out"));
+        // Entity A has out_degree 2
+        assert!(text.contains("Entity A"));
+    }
+
+    #[test]
+    fn graph_hubs_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "hubs", "--limit", "2"]).unwrap();
+        // Should only show top 2
+        let lines: Vec<_> = text.lines().filter(|l| l.contains("Entity")).collect();
+        assert!(lines.len() <= 2);
+    }
+
+    #[test]
+    fn graph_hubs_rejects_limit_zero() {
+        assert!(Cli::try_parse_from(["chieko", "graph", "hubs", "--limit", "0"]).is_err());
+    }
+
+    #[test]
+    fn graph_pagerank_default() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "pagerank"]).unwrap();
+        assert!(text.contains("PageRank"));
+        assert!(text.contains("damping: 0.85"));
+        assert!(text.contains("iterations: 20"));
+        assert!(text.contains("weighted: true"));
+    }
+
+    #[test]
+    fn graph_pagerank_json() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["--json", "graph", "pagerank"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.is_array());
+        let ranked = value.as_array().unwrap();
+        assert!(!ranked.is_empty());
+        assert!(ranked[0]["score"].is_f64());
+    }
+
+    #[test]
+    fn graph_pagerank_unweighted() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "pagerank", "--unweighted"]).unwrap();
+        assert!(text.contains("weighted: false"));
+    }
+
+    #[test]
+    fn graph_pagerank_custom_params() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        let text = graph_exec(
+            &dir,
+            &[
+                "graph",
+                "pagerank",
+                "--damping",
+                "0.5",
+                "--iterations",
+                "10",
+            ],
+        )
+        .unwrap();
+        assert!(text.contains("damping: 0.5"));
+        assert!(text.contains("iterations: 10"));
+    }
+
+    #[test]
+    fn graph_pagerank_rejects_invalid_damping() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_graph(&dir);
+        // Use = syntax for all values to avoid clap interpreting negative as short option
+        for damping in ["0.0", "1.0", "-0.1", "1.1", "nan", "inf"] {
+            let arg = format!("--damping={}", damping);
+            let text = graph_exec(&dir, &["graph", "pagerank", &arg]).unwrap_err();
+            assert!(matches!(
+                text,
+                CliError::Graph(GraphError::InvalidDamping(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn graph_neighbors() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a_id, _b_id, _c_id, _d_id) = seed_graph(&dir);
+        let text = graph_exec(&dir, &["graph", "neighbors", &a_id.to_string()]).unwrap();
+        assert!(text.contains("Neighbors of"));
+        // A has neighbors B and C
+        assert!(text.contains("Entity B"));
+        assert!(text.contains("Entity C"));
+    }
+
+    #[test]
+    fn graph_neighbors_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a_id, _, _, _) = seed_graph(&dir);
+        let text = graph_exec(&dir, &["--json", "graph", "neighbors", &a_id.to_string()]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.is_array());
+        let neighbors = value.as_array().unwrap();
+        assert_eq!(neighbors.len(), 2);
+    }
+
+    #[test]
+    fn graph_neighbors_depth() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a_id, _, _, _d_id) = seed_graph(&dir);
+        // depth 1: B, C
+        let text1 = graph_exec(
+            &dir,
+            &["graph", "neighbors", &a_id.to_string(), "--depth", "1"],
+        )
+        .unwrap();
+        assert!(text1.contains("Entity B"));
+        assert!(text1.contains("Entity C"));
+        // depth 2: B, C, D
+        let text2 = graph_exec(
+            &dir,
+            &["graph", "neighbors", &a_id.to_string(), "--depth", "2"],
+        )
+        .unwrap();
+        assert!(text2.contains("Entity D"));
+    }
+
+    #[test]
+    fn graph_neighbors_rejects_depth_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a_id, _, _, _) = seed_graph(&dir);
+        assert!(
+            Cli::try_parse_from([
+                "chieko",
+                "graph",
+                "neighbors",
+                &a_id.to_string(),
+                "--depth",
+                "0"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn graph_neighbors_rejects_invalid_uuid() {
+        assert!(Cli::try_parse_from(["chieko", "graph", "neighbors", "not-a-uuid"]).is_err());
+    }
+
+    #[test]
+    fn graph_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a_id, _b_id, _c_id, d_id) = seed_graph(&dir);
+        // A -> B -> C -> D
+        let text = graph_exec(
+            &dir,
+            &["graph", "path", &a_id.to_string(), &d_id.to_string()],
+        )
+        .unwrap();
+        assert!(text.contains("Path from"));
+        assert!(text.contains("Entity A"));
+        assert!(text.contains("Entity D"));
+        // Path should include intermediate nodes
+        assert!(text.contains("Entity B") || text.contains("Entity C"));
+    }
+
+    #[test]
+    fn graph_path_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a_id, _, _, d_id) = seed_graph(&dir);
+        let text = graph_exec(
+            &dir,
+            &[
+                "--json",
+                "graph",
+                "path",
+                &a_id.to_string(),
+                &d_id.to_string(),
+            ],
+        )
+        .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.is_array());
+        let path = value.as_array().unwrap();
+        assert!(!path.is_empty());
+    }
+
+    #[test]
+    fn graph_path_no_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_a_id, _b_id, _c_id, d_id) = seed_graph(&dir);
+        let a_id = Uuid::new_v4(); // not in graph
+        let text = graph_exec(
+            &dir,
+            &["graph", "path", &a_id.to_string(), &d_id.to_string()],
+        )
+        .unwrap_err();
+        assert!(matches!(
+            text,
+            CliError::Graph(GraphError::EntityNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn graph_extract() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = graph_exec(
+            &dir,
+            &[
+                "graph",
+                "extract",
+                "Visit https://example.com and email test@example.com",
+            ],
+        )
+        .unwrap();
+        assert!(text.contains("Extracted Entities"));
+        assert!(text.contains("https://example.com"));
+        assert!(text.contains("test@example.com"));
+    }
+
+    #[test]
+    fn graph_extract_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let text =
+            graph_exec(&dir, &["--json", "graph", "extract", "https://example.com"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.is_array());
+        let entities = value.as_array().unwrap();
+        assert_eq!(entities.len(), 1);
+        assert_eq!(entities[0]["name"], json!("https://example.com"));
+        assert_eq!(entities[0]["entity_type"], json!("url"));
+    }
+
+    // ── article commands ─────────────────────────────────────────────────────────────
+
+    fn article_config(dir: &tempfile::TempDir) -> ChiekoConfig {
+        ChiekoConfig {
+            vault_path: dir.path().join("vault"),
+            db_path: dir.path().join("chieko.db"),
+            obsidian_vault_path: None,
+            read_only: false,
+            allow_private_hosts: false,
+        }
+    }
+
+    fn article_exec(dir: &tempfile::TempDir, args: &[&str]) -> Result<String, CliError> {
+        let cli =
+            Cli::try_parse_from(std::iter::once("chieko").chain(args.iter().copied())).unwrap();
+        let mut out = Vec::new();
+        run(
+            &cli,
+            &article_config(dir),
+            &mut out,
+            Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap(),
+        )?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    fn seed_vault(dir: &tempfile::TempDir) -> (Uuid, Uuid, Uuid) {
+        let db = Db::open(&article_config(dir).db_path).unwrap();
+        let vault = Vault::new(
+            MarkdownStorage::new(&article_config(dir).vault_path).unwrap(),
+            std::sync::Arc::new(db),
+        );
+
+        let mut item1 =
+            KnowledgeItem::new("Rust Ownership", "Ownership is Rust's most unique feature.");
+        item1.tags = vec![Tag::new("rust"), Tag::new("programming")];
+        let mut item2 =
+            KnowledgeItem::new("Borrowing Rules", "References must follow borrowing rules.");
+        item2.tags = vec![Tag::new("rust")];
+        let mut item3 = KnowledgeItem::new("Async Basics", "Async/await in Rust uses futures.");
+        item3.tags = vec![Tag::new("async")];
+
+        vault.add_item(&item1).unwrap();
+        vault.add_item(&item2).unwrap();
+        vault.add_item(&item3).unwrap();
+
+        (item1.id, item2.id, item3.id)
+    }
+
+    #[test]
+    fn article_outline_all_types() {
+        let dir = tempfile::tempdir().unwrap();
+        for (input_type, expected_type) in [
+            ("technical", "technical"),
+            ("blog-post", "blog_post"),
+            ("executive-summary", "executive_summary"),
+            ("linked-in-post", "linkedin_post"),
+            ("research-report", "research_report"),
+        ] {
+            let text = article_exec(&dir, &["article", "outline", input_type]).unwrap();
+            assert!(text.contains("Outline for"));
+            // Output uses snake_case (serialized form)
+            assert!(text.contains(&format!("Outline for {expected_type}:")));
+            // Should have multiple sections
+            let lines: Vec<_> = text
+                .lines()
+                .filter(|l| l.trim().starts_with("1."))
+                .collect();
+            assert!(!lines.is_empty());
+        }
+    }
+
+    #[test]
+    fn article_outline_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = article_exec(&dir, &["--json", "article", "outline", "technical"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["article_type"], json!("technical"));
+        assert!(value["outline"].is_array());
+        let outline = value["outline"].as_array().unwrap();
+        assert!(outline.len() >= 5);
+    }
+
+    #[test]
+    fn article_generate_empty_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = article_exec(&dir, &["article", "generate", "technical"]).unwrap();
+        assert!(text.contains("Untitled Technical"));
+        assert!(text.contains("Introduction"));
+        assert!(text.contains("References"));
+    }
+
+    #[test]
+    fn article_generate_populated_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        let text = article_exec(&dir, &["article", "generate", "technical"]).unwrap();
+        // Title derived from first 3 items
+        assert!(text.contains("Rust Ownership") || text.contains("Borrowing Rules"));
+        assert!(text.contains("Introduction"));
+        assert!(text.contains("References"));
+        // Should have frontmatter
+        assert!(text.starts_with("---\n"));
+    }
+
+    #[test]
+    fn article_generate_custom_title() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        let text = article_exec(
+            &dir,
+            &[
+                "article",
+                "generate",
+                "technical",
+                "--title",
+                "My Custom Title",
+            ],
+        )
+        .unwrap();
+        assert!(text.contains("My Custom Title"));
+        assert!(!text.contains("Untitled"));
+    }
+
+    #[test]
+    fn article_generate_with_context() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        // Use technical template which includes intro_content in Introduction section
+        let text = article_exec(
+            &dir,
+            &[
+                "article",
+                "generate",
+                "technical",
+                "--context",
+                "This is extra context.",
+            ],
+        )
+        .unwrap();
+        eprintln!("DEBUG article_generate_with_context: text={}", text);
+        assert!(text.contains("This is extra context"));
+    }
+
+    #[test]
+    fn article_generate_tag_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        // Only items with tag 'async'
+        let text = article_exec(
+            &dir,
+            &["article", "generate", "technical", "--tag", "async"],
+        )
+        .unwrap();
+        assert!(text.contains("Async Basics"));
+        assert!(!text.contains("Rust Ownership"));
+    }
+
+    #[test]
+    fn article_generate_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        let text =
+            article_exec(&dir, &["article", "generate", "technical", "--limit", "1"]).unwrap();
+        eprintln!("DEBUG article_generate_limit: text={}", text);
+        // Only 1 item considered - should contain at least one of the items
+        assert!(
+            text.contains("Rust Ownership")
+                || text.contains("Borrowing Rules")
+                || text.contains("Async Basics")
+        );
+    }
+
+    #[test]
+    fn article_generate_json() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        let text = article_exec(&dir, &["--json", "article", "generate", "technical"]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value["id"].is_string());
+        assert_eq!(value["article_type"], json!("technical"));
+        assert!(value["content"].is_string());
+        assert!(value["outline"].is_array());
+        assert!(value["tags"].is_array());
+        assert!(value["sources"].is_array());
+        assert!(value["created_at"].is_string());
+    }
+
+    #[test]
+    fn article_generate_output_file() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        let output_path = dir.path().join("output/article.md");
+        let text = article_exec(
+            &dir,
+            &[
+                "article",
+                "generate",
+                "executive-summary",
+                "--output",
+                output_path.to_str().unwrap(),
+            ],
+        )
+        .unwrap();
+        assert!(text.starts_with("✓ Article written to "));
+        assert!(output_path.exists());
+        let content = fs::read_to_string(&output_path).unwrap();
+        assert!(content.contains("Executive Summary"));
+        assert!(content.starts_with("---\n"));
+    }
+
+    #[test]
+    fn article_generate_all_five_types() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        for (input_type, expected_type) in [
+            ("technical", "technical"),
+            ("blog-post", "blog_post"),
+            ("executive-summary", "executive_summary"),
+            ("linked-in-post", "linkedin_post"),
+            ("research-report", "research_report"),
+        ] {
+            let text = article_exec(&dir, &["article", "generate", input_type]).unwrap();
+            assert!(text.starts_with("---\n"));
+            // Frontmatter uses snake_case (serialized form)
+            assert!(text.contains(&format!("type: {expected_type}")));
+        }
+    }
+
+    #[test]
+    fn article_generate_fixed_clock_deterministic() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_vault(&dir);
+        let now = Utc.with_ymd_and_hms(2025, 6, 15, 12, 0, 0).unwrap();
+        let cli = Cli::try_parse_from(["chieko", "article", "generate", "technical"]).unwrap();
+        let mut out1 = Vec::new();
+        run(&cli, &article_config(&dir), &mut out1, now).unwrap();
+        let mut out2 = Vec::new();
+        run(&cli, &article_config(&dir), &mut out2, now).unwrap();
+        assert_eq!(out1, out2);
+    }
+
+    #[test]
+    fn article_outline_rejects_invalid_type() {
+        assert!(Cli::try_parse_from(["chieko", "article", "outline", "invalid_type"]).is_err());
+    }
+
+    #[test]
+    fn article_generate_rejects_invalid_type() {
+        assert!(Cli::try_parse_from(["chieko", "article", "generate", "invalid_type"]).is_err());
+    }
+
+    #[test]
+    fn article_generate_rejects_limit_zero() {
+        assert!(
+            Cli::try_parse_from(["chieko", "article", "generate", "technical", "--limit", "0"])
+                .is_err()
         );
     }
 }

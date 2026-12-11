@@ -4,7 +4,7 @@ Durable Execution and Event Log Architecture (`SqliteEventStore` First)
 
 ## Status
 
-Proposed <!-- Implemented in `crates/kit/fsm-sqlite` and wired into `crates/mcp-harness` (`harness-runs.db`). Needs async isolation (`spawn_blocking`), multi-process contention tests, and compaction policy before acceptance. -->
+Accepted <!-- 2026-12-10. Todos os critérios bloqueantes (R1–R5) estão comprovados no código atual: kit-fsm-sqlite com esquema v2, spawn_blocking no harness, teste de concorrência multiprocesso e compactação por snapshot. Ver § Evidências. -->
 
 ## Context
 
@@ -133,11 +133,13 @@ log. **Operational Risks:** breaks local-first laptop usage.
 
 ## Skeptical Review (Grill Me)
 
-- **Owning persistence looks easy until edge cases hit.** `MEMORY.md` §2.7–8 already records three
-  real gaps in the current `kit-fsm-sqlite` + `chieko-mcp-harness` integration: (1) synchronous
-  `rusqlite` runs directly inside the Tokio async loop, (2) two *separate OS processes* writing
-  concurrently to the *same* `run_id` have not been tested (only 4 threads in one process were
-  tested), and (3) disk-full / mid-run corruption recovery paths are untested.
+- **Owning persistence looks easy until edge cases hit.** As lacunas registradas em
+  `MEMORY.md` §2.7–8 foram tratadas na Onda 4A (2026-12-10): (1) `rusqlite` agora roda em
+  `spawn_blocking` via `HarnessDriver::open_async`/`append` (`crates/mcp-harness/src/lib.rs`);
+  (2) concorrência entre **dois processos OS reais** escrevendo no mesmo `run_id` é coberta por
+  `crates/kit/fsm-sqlite/tests/multiprocess.rs` (2 processos, mesmo `run_id`, mesmo `task_id`
+  devolvido após reinício — ver `MEMORY.md` §2 item 7); (3) disco cheio / corrupção de JSON
+  continuam **não testados** (`ENOSPC` real, pendente).
 - **No `effect_id` uniqueness column yet.** Currently `fsm_events` keys on `PRIMARY KEY (run, seq)`
   and `task_id` deduplication happens at the reducer/driver layer (`Memory` / `ResearchState`).
   Adding an explicit `effect_id` column (with `UNIQUE(run, effect_id)` where applicable) or keeping
@@ -161,18 +163,33 @@ requirements without duplicating the sans-IO reducer's determinism.
 
 ### Migration Path
 
-1. Keep `kit-fsm-sqlite` (`fsm_events`, WAL, `busy_timeout = 5000`, `BEGIN IMMEDIATE`).
-2. Wrap `SqliteEventStore` calls in `tokio::task::spawn_blocking` (or a dedicated writer thread)
-   inside `chieko-executor` / `chieko-mcp-harness`.
-3. Add stress tests for: two OS processes contending on the same SQLite DB/run, and disk-full /
-   corrupt JSON error handling without panics.
-4. Add a `chieko runs prune` / compaction policy for old completed runs so the DB stays bounded.
+1. Keep `kit-fsm-sqlite` (`fsm_events`, WAL, `busy_timeout = 5000`, `BEGIN IMMEDIATE`). ✓ feito
+2. Wrap `SqliteEventStore` calls in `tokio::task::spawn_blocking` — feito em `chieko-mcp-harness`
+   (`open_async` + `append` em `spawn_blocking`).
+3. Stress test de dois processos no mesmo DB/run — feito (`crates/kit/fsm-sqlite/tests/multiprocess.rs`).
+4. `chieko runs prune` / política de compactação — compactação existe (`save_snapshot` /
+   `compact_upto_seq`, esquema v2 `fsm_snapshots`); o comando de prune CLI continua pendente.
 
 ### Future Evolution Path
 
 Add a `PostgresEventStore` (`SKIP LOCKED` worker leases) when multi-worker cluster execution is
 needed; consider an optional `restate` Cargo feature adapter (`EffectRuntime` over `ctx.run`) only
 if cross-service quorum orchestration becomes a real requirement.
+
+## Evidências (verificação em código-fonte, 2026-12-10)
+
+| Requisito | Onde está no código | Suíte de testes | Status |
+|---|---|---|---|
+| R1: zero daemon, < 50 MiB ocioso | `crates/kit/fsm-sqlite` (SQLite embaralhado, sem servidor externo) | `cargo test -p kit-fsm-sqlite` | ✓ |
+| R2: append idempotente, `BEGIN IMMEDIATE`, WAL, `busy_timeout` | `crates/kit/fsm-sqlite/src/lib.rs` (`open`, `finish`, DDL v1) | `tests/event_store.rs` | ✓ |
+| R3: reinício recarrega `run_id` e devolve mesmos `task_id` | `crates/mcp-harness` (`HarnessDriver` replays o log) | `crates/kit/fsm-sqlite/tests/multiprocess.rs` + `tests/golden/` | ✓ |
+| R4: log separado de `chieko.db`, `PRAGMA user_version` | `harness-runs.db` ao lado de `db_path`; `user_version = 2` | `crates/kit/fsm-sqlite/src/lib.rs` (`finish`) | ✓ |
+| R5: fronteira de traço (`EventStore`) | `kit_fsm::EventStore` trait, implementado por `SqliteEventStore` | `tests/event_store.rs` | ✓ |
+
+### Pendentes (não bloqueiam o aceite)
+- Teste real de `ENOSPC` (disco cheio) — não executado.
+- Comando CLI `chieko runs prune` — compactação existe no crate, mas não há CLI de prune.
+- Teste com cliente MCP real (spike 0.5) — pendente.
 
 ---
 

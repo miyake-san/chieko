@@ -4,13 +4,19 @@
 //! - MCP-1/MCP-2: `filename` passa por [`kit_safe_path::safe_join`] (leitura **e** escrita);
 //! - MCP-4: notas com data YAML sem aspas são legíveis (o Python quebrava no `json.dumps`);
 //! - MCP-8: `search_vault` devolve `path` **relativo** ao vault, não o caminho absoluto do host;
-//! - MCP-6: `write_vault_note` respeita o modo somente-leitura.
+//! - MCP-6: `write_vault_note` respeita o modo somente-leitura;
+//! - MCP-10: `read_vault_note` recusa notas acima de [`MAX_READ_BYTES`] e `search_vault` pula notas
+//!   acima desse teto para evitar OOM;
+//! - KB-12: `write_vault_note` grava de forma atômica (`tmp` no mesmo diretório + `sync_all` +
+//!   `rename`) e impõe teto defensivo [`MAX_WRITE_BYTES`].
 //!
 //! Se esta superfície for fundida ao `chieko-mcp-filesystem` (D-mcp-3), o `safe_join` já é comum.
 
 use std::{
     fs,
+    io::{self, Write as _},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use chieko_core::ChiekoConfig;
@@ -55,6 +61,12 @@ pub const INFO: ServerInfo = ServerInfo {
     name: "chieko-obsidian-server",
     version: env!("CARGO_PKG_VERSION"),
 };
+
+/// Teto de leitura (MCP-10): notas maiores são recusadas em vez de inundar o contexto ou a memória.
+pub const MAX_READ_BYTES: u64 = 1_000_000;
+
+/// Teto defensivo de escrita por nota (5 MiB).
+pub const MAX_WRITE_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct ReadArgs {
@@ -129,10 +141,22 @@ impl ObsidianHandler {
             "read_vault_note" => {
                 let a: ReadArgs = parse_args(args)?;
                 let path = self.resolve(&a.filename)?;
-                if !path.is_file() {
+                let Ok(meta) = fs::metadata(&path) else {
                     return Ok(ToolOutput::text(format!(
                         "Note '{}' not found.",
                         a.filename
+                    )));
+                };
+                if !meta.is_file() {
+                    return Ok(ToolOutput::text(format!(
+                        "Note '{}' not found.",
+                        a.filename
+                    )));
+                }
+                let size = meta.len();
+                if size > MAX_READ_BYTES {
+                    return Err(ToolError::Failed(format!(
+                        "note is {size} bytes, above the {MAX_READ_BYTES}-byte read limit"
                     )));
                 }
                 let text = fs::read_to_string(&path).map_err(ToolError::failed)?;
@@ -142,6 +166,18 @@ impl ObsidianHandler {
             "write_vault_note" => {
                 let a: WriteArgs = parse_args(args)?;
                 let path = self.resolve(&a.filename)?;
+                if a.content.len() > MAX_WRITE_BYTES {
+                    return Err(ToolError::Failed(format!(
+                        "content is {} bytes, above the {MAX_WRITE_BYTES}-byte write limit",
+                        a.content.len()
+                    )));
+                }
+                if path == self.root || path.is_dir() {
+                    return Err(ToolError::Failed(format!(
+                        "Cannot write to directory '{}'.",
+                        a.filename
+                    )));
+                }
                 let mut meta = Map::new();
                 if let Some(title) = a.title {
                     meta.insert("title".into(), json!(title));
@@ -152,17 +188,20 @@ impl ObsidianHandler {
                 if let Some(aliases) = a.aliases {
                     meta.insert("aliases".into(), json!(aliases));
                 }
+                let rendered = kit_frontmatter::render(&Document {
+                    meta,
+                    body: a.content,
+                });
+                if rendered.len() > MAX_WRITE_BYTES {
+                    return Err(ToolError::Failed(format!(
+                        "note is {} bytes, above the {MAX_WRITE_BYTES}-byte write limit",
+                        rendered.len()
+                    )));
+                }
                 if let Some(parent) = path.parent() {
                     fs::create_dir_all(parent).map_err(ToolError::failed)?;
                 }
-                fs::write(
-                    &path,
-                    kit_frontmatter::render(&Document {
-                        meta,
-                        body: a.content,
-                    }),
-                )
-                .map_err(ToolError::failed)?;
+                write_atomic(&path, rendered.as_bytes()).map_err(ToolError::failed)?;
                 Ok(ToolOutput::text(format!(
                     "Written '{}' to vault.",
                     a.filename
@@ -175,6 +214,13 @@ impl ObsidianHandler {
                     .notes()?
                     .iter()
                     .filter(|p| {
+                        // MCP-10: pula notas acima do teto para evitar OOM.
+                        let within_limit = fs::metadata(p)
+                            .map(|m| m.len() <= MAX_READ_BYTES)
+                            .unwrap_or(false);
+                        if !within_limit {
+                            return false;
+                        }
                         // `errors="ignore"` do Python: bytes inválidos são descartados.
                         fs::read(p)
                             .map(|bytes| {
@@ -197,6 +243,54 @@ fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Grava em arquivo temporário no mesmo diretório, executa `sync_all` e substitui o destino via
+/// `rename` (atômico em POSIX — KB-12), removendo o temporário em caso de erro.
+fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "target path has no parent directory",
+        )
+    })?;
+    let (tmp_path, mut file) = create_temp_file(parent)?;
+
+    let result = (|| -> io::Result<()> {
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp_path, path)
+    })();
+
+    if let Err(err) = result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn create_temp_file(parent: &Path) -> io::Result<(PathBuf, fs::File)> {
+    let pid = std::process::id();
+    for _ in 0..64 {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".chieko-tmp-{pid}-{seq}.tmp"));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate unique temporary file",
+    ))
 }
 
 impl ToolHandler for ObsidianHandler {
@@ -363,5 +457,125 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok["result"]["isError"], false);
+    }
+
+    fn tmp_leftovers(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".chieko-tmp-") || name.ends_with(".tmp"))
+            .collect()
+    }
+
+    #[test]
+    fn atomic_write_overwrites_cleanly_and_cleans_up_on_error() {
+        let (_d, h) = setup();
+        h.dispatch(
+            "write_vault_note",
+            json!({"filename":"sub/nota.md","content":"v1","title":"V1"}),
+        )
+        .unwrap();
+        h.dispatch(
+            "write_vault_note",
+            json!({"filename":"sub/nota.md","content":"v2","title":"V2"}),
+        )
+        .unwrap();
+
+        let note = json_of(&h, "read_vault_note", json!({"filename":"sub/nota.md"}));
+        assert_eq!(note["content"], "v2");
+        assert_eq!(note["frontmatter"]["title"], "V2");
+        assert!(tmp_leftovers(&h.root.join("sub")).is_empty());
+        assert!(tmp_leftovers(&h.root).is_empty());
+
+        // Falha no rename (alvo é diretório): erro e nenhum temporário remanescente.
+        let dir_target = h.root.join("pasta");
+        fs::create_dir(&dir_target).unwrap();
+        assert!(write_atomic(&dir_target, b"conteudo").is_err());
+        assert!(tmp_leftovers(&h.root).is_empty());
+
+        // Via dispatch, tentar escrever sobre diretório ou "." falha sem tocar o pai do vault.
+        for bad in [".", "pasta"] {
+            assert!(
+                h.dispatch("write_vault_note", json!({"filename": bad, "content": "x"}))
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        assert!(tmp_leftovers(&h.root).is_empty());
+        assert!(tmp_leftovers(h.root.parent().unwrap()).is_empty());
+    }
+
+    #[test]
+    fn read_vault_note_enforces_max_read_bytes_mcp10() {
+        let (_d, h) = setup();
+        let exact = "a".repeat(usize::try_from(MAX_READ_BYTES).unwrap());
+        fs::write(h.root.join("limite.md"), &exact).unwrap();
+        let ok = json_of(&h, "read_vault_note", json!({"filename":"limite.md"}));
+        assert_eq!(ok["content"].as_str().unwrap().len(), exact.len());
+
+        let oversized = "a".repeat(usize::try_from(MAX_READ_BYTES).unwrap() + 1);
+        fs::write(h.root.join("grande.md"), &oversized).unwrap();
+        let err = h
+            .dispatch("read_vault_note", json!({"filename":"grande.md"}))
+            .unwrap_err();
+        assert!(
+            matches!(err, ToolError::Failed(ref msg) if msg.contains("read limit")),
+            "erro inesperado: {err}"
+        );
+    }
+
+    #[test]
+    fn search_vault_skips_notes_above_max_read_bytes() {
+        let (_d, h) = setup();
+        fs::write(h.root.join("pequena.md"), "termo agulha aqui").unwrap();
+        let mut big = "x".repeat(usize::try_from(MAX_READ_BYTES).unwrap());
+        big.push_str(" agulha");
+        fs::write(h.root.join("gigante.md"), &big).unwrap();
+
+        let hits = json_of(&h, "search_vault", json!({"query":"agulha"}));
+        assert_eq!(hits, json!([{"name":"pequena.md","path":"pequena.md"}]));
+    }
+
+    #[test]
+    fn write_vault_note_enforces_max_write_bytes() {
+        let (_d, h) = setup();
+        h.dispatch(
+            "write_vault_note",
+            json!({"filename":"existente.md","content":"original"}),
+        )
+        .unwrap();
+
+        let too_big = "a".repeat(MAX_WRITE_BYTES + 1);
+        let err = h
+            .dispatch(
+                "write_vault_note",
+                json!({"filename":"existente.md","content":too_big}),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, ToolError::Failed(ref msg) if msg.contains("write limit")),
+            "erro inesperado: {err}"
+        );
+        // Conteúdo anterior preservado.
+        assert_eq!(
+            json_of(&h, "read_vault_note", json!({"filename":"existente.md"}))["content"],
+            "original"
+        );
+
+        // Frontmatter + conteúdo ultrapassando o teto também é recusado.
+        let near_limit = "b".repeat(MAX_WRITE_BYTES - 4);
+        let err = h
+            .dispatch(
+                "write_vault_note",
+                json!({"filename":"nova.md","title":"Titulo grande","content":near_limit}),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, ToolError::Failed(ref msg) if msg.contains("write limit")),
+            "erro inesperado: {err}"
+        );
+        assert!(!h.root.join("nova.md").exists());
+        assert!(tmp_leftovers(&h.root).is_empty());
     }
 }

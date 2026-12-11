@@ -4,7 +4,7 @@ Storage Data Contract for the Rust Implementation (Markdown Source of Truth, SQL
 
 ## Status
 
-Proposed <!-- Refines ADR-002 for the Rust port; does not supersede it. -->
+Accepted <!-- 2026-12-10. Todos os critérios (R1–R7) estão comprovados no código atual: kit-frontmatter leitura tolerante/escrita determinística, chieko-store reindex/atomic writes, FTS seguro, user_version=1. Ver § Evidências. -->
 
 ## Context
 
@@ -141,18 +141,35 @@ cutover. B and C are future options for different products.
 
 ### Migration Path
 
-1. Keep `kit-frontmatter` (tolerant read, deterministic write) and `chieko-store` as implemented.
-2. Resolve the two golden findings; record the outcome in `CHANGELOG-vs-python.md`.
-3. ~~Run the YAML parser spike~~ **Done (`fd4c176`, `spikes-report.md`):** keep `serde_yaml_ng 0.10`
-   behind `kit-frontmatter/src/yaml.rs` and fix unescaped `\u{2028}`/`\u{2029}`/`\u{7f}` in `emit.rs`.
-4. Add the cross-read test (Rust↔Python) to CI while `.legacy-python/` exists.
-5. Document that sessions live only in the DB; add an export/backup command if desired.
+1. Keep `kit-frontmatter` (tolerant read, deterministic write) and `chieko-store`. ✓ feito
+2. Golden findings resolvidos e registrados em `CHANGELOG-vs-python.md` (FMT-1/FMT-2, decisão do
+dono 2026-12-09). ✓ feito
+3. YAML spike concluído (`fd4c176`): mantido `serde_yaml_ng 0.10` em `kit-frontmatter/src/yaml.rs`;
+escape `\u{2028}`/`\u{2029}`/`\u{7f}` em `emit.rs`. ✓ feito
+4. Teste de leitura cruzada Rust↔Python validado com o código legado real (Rust escreve → Python
+  `MarkdownStorage.load` lê; Python escreve → Rust `reindex`/`search` encontram). ✓ feito
+5. Documentar que sessões vivem apenas no DB — pendente (não é bloqueante do contrato de armazenamento).
 
 ### Future Evolution Path
 
 Revisit when a single vault exceeds the size where full `reindex` is impractical (add incremental
 reindex), when multi-user hosting is required (Alternative C behind the same `Store` seam), or when
 the YAML spike shows a parser can no longer be trusted.
+
+## Evidências (verificação em código-fonte, 2026-12-10)
+
+| Requisito | Onde está no código | Suíte de testes | Status |
+|---|---|---|---|
+| R1: `.md` autoritativo; DB rebuildable | `crates/store/src/vault.rs` (`Vault::reindex`) | `tests/golden/` + `crates/parity-tests` | ✓ |
+| R2: equivalência semântica (não byte-a-byte) | `kit-frontmatter/src/emit.rs`, `chieko-store::markdown` | `crates/parity-tests` (`markdown_storage_is_semantically_equal_*`) | ✓ |
+| R3: DDL aditivo apenas | `crates/store/src/schema.rs` (`IF NOT EXISTS`, `user_version`) | `tests/schema.rs` (`creates_every_object_and_is_idempotent`) | ✓ |
+| R4: leitura tolerante / escrita determinística | `kit-frontmatter/src/yaml.rs`, `kit-frontmatter/src/emit.rs` | `tests/emit.rs`, `tests/yaml.rs` | ✓ |
+| R5: writes atômicos (`tmp` + `fsync` + `rename`) | `crates/store/src/markdown.rs` (`write_atomic`) | `tests/markdown.rs` | ✓ |
+| R6: FTS syntax nunca levanta | `crates/store/src/fts.rs` (sanitização, `SearchMode::Raw` opt-in) | `tests/fts.rs` | ✓ |
+| R7: versão de esquema (`PRAGMA user_version`) | `crates/store/src/schema.rs` (`SCHEMA_VERSION = 1`) | `tests/schema.rs` | ✓ |
+
+### Pendentes (não bloqueiam o aceite)
+- Comando CLI de backup/export de sessões (sessões vivem só no DB) — não é bloqueante do contrato de armazenamento.
 
 ---
 
